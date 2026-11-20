@@ -1,0 +1,798 @@
+{
+  "environment": {
+    "python": "3.12.3",
+    "os": "Linux-6.18.15-x86_64-with-glibc2.39",
+    "machine": "x86_64",
+    "packages": {
+      "alfarouqai": "0.3.0a1",
+      "torch": "2.6.0+cpu",
+      "transformers": "4.46.3",
+      "scikit-learn": "1.9.1",
+      "opencv-python-headless": "4.12.0.88"
+    }
+  },
+  "cases": {
+    "opencv": [
+      {
+        "code": "def run():\n    import os\n    from alfarouqai import AI\n    r=AI(\"image.analyze\", task=\"image.analyze\", image=os.environ[\"PHOTO\"])\n    return {k:r.data[k] for k in (\"width\",\"height\",\"face_count\",\"mean_rgb\")}\nprint(run())",
+        "lines": 6,
+        "seconds": 0.3473481780001748,
+        "rss_mib": 101.6484375,
+        "output": {
+          "width": 720,
+          "height": 1600,
+          "face_count": 1,
+          "mean_rgb": [
+            64.36682725694445,
+            57.51885243055556,
+            52.21044444444445
+          ]
+        },
+        "runs": [
+          [
+            0.7600207369996497,
+            103956,
+            {
+              "width": 720,
+              "height": 1600,
+              "face_count": 1,
+              "mean_rgb": [
+                64.36682725694445,
+                57.51885243055556,
+                52.21044444444445
+              ]
+            }
+          ],
+          [
+            0.3473481780001748,
+            104088,
+            {
+              "width": 720,
+              "height": 1600,
+              "face_count": 1,
+              "mean_rgb": [
+                64.36682725694445,
+                57.51885243055556,
+                52.21044444444445
+              ]
+            }
+          ],
+          [
+            0.3345367380006792,
+            103912,
+            {
+              "width": 720,
+              "height": 1600,
+              "face_count": 1,
+              "mean_rgb": [
+                64.36682725694445,
+                57.51885243055556,
+                52.21044444444445
+              ]
+            }
+          ]
+        ]
+      },
+      {
+        "code": "def run():\n    import os,cv2,numpy as np\n    im=cv2.imdecode(np.fromfile(os.environ[\"PHOTO\"],dtype=np.uint8),cv2.IMREAD_COLOR)\n    gray=cv2.cvtColor(im,cv2.COLOR_BGR2GRAY)\n    det=cv2.CascadeClassifier(cv2.data.haarcascades+\"haarcascade_frontalface_default.xml\")\n    faces=det.detectMultiScale(gray,scaleFactor=1.1,minNeighbors=5,minSize=(30,30))\n    return dict(width=im.shape[1],height=im.shape[0],face_count=len(faces),mean_rgb=cv2.mean(im)[:3][::-1])\nprint(run())",
+        "lines": 8,
+        "seconds": 0.2914688250002655,
+        "rss_mib": 90.578125,
+        "output": {
+          "width": 720,
+          "height": 1600,
+          "face_count": 1,
+          "mean_rgb": [
+            64.36682725694445,
+            57.51885243055556,
+            52.21044444444445
+          ]
+        },
+        "runs": [
+          [
+            0.2909997229999135,
+            92752,
+            {
+              "width": 720,
+              "height": 1600,
+              "face_count": 1,
+              "mean_rgb": [
+                64.36682725694445,
+                57.51885243055556,
+                52.21044444444445
+              ]
+            }
+          ],
+          [
+            0.2922736460004671,
+            92660,
+            {
+              "width": 720,
+              "height": 1600,
+              "face_count": 1,
+              "mean_rgb": [
+                64.36682725694445,
+                57.51885243055556,
+                52.21044444444445
+              ]
+            }
+          ],
+          [
+            0.2914688250002655,
+            92672,
+            {
+              "width": 720,
+              "height": 1600,
+              "face_count": 1,
+              "mean_rgb": [
+                64.36682725694445,
+                57.51885243055556,
+                52.21044444444445
+              ]
+            }
+          ]
+        ]
+      }
+    ],
+    "sklearn": [
+      {
+        "code": "def run():\n    import os\n    from alfarouqai import Client\n    r=Client().run(\"nlp.train\",data=os.environ[\"CSV\"],text_column=\"text\",target=\"label\")\n    return {k:r.data[k] for k in (\"accuracy\",\"f1_macro\",\"test_rows\",\"rows\")}\nprint(run())",
+        "lines": 6,
+        "seconds": 1.140640451998479,
+        "rss_mib": 153.8125,
+        "output": {
+          "accuracy": 1.0,
+          "f1_macro": 1.0,
+          "test_rows": 16,
+          "rows": [
+            {
+              "actual": "تقنية",
+              "prediction": "تقنية"
+            },
+            {
+              "actual": "رياضة",
+              "prediction": "رياضة"
+            },
+            {
+              "actual": "تقنية",
+              "prediction": "تقنية"
+            },
+            {
+              "actual": "رياضة",
+              "prediction": "رياضة"
+            },
+            {
+              "actual": "تقنية",
+              "prediction": "تقنية"
+            },
+            {
+              "actual": "تقنية",
+              "prediction": "تقنية"
+            },
+            {
+              "actual": "تقنية",
+              "prediction": "تقنية"
+            },
+            {
+              "actual": "رياضة",
+              "prediction": "رياضة"
+            },
+            {
+              "actual": "رياضة",
+              "prediction": "رياضة"
+            },
+            {
+              "actual": "رياضة",
+              "prediction": "رياضة"
+            },
+            {
+              "actual": "رياضة",
+              "prediction": "رياضة"
+            },
+            {
+              "actual": "تقنية",
+              "prediction": "تقنية"
+            },
+            {
+              "actual": "رياضة",
+              "prediction": "رياضة"
+            },
+            {
+              "actual": "تقنية",
+              "prediction": "تقنية"
+            },
+            {
+              "actual": "رياضة",
+              "prediction": "رياضة"
+            },
+            {
+              "actual": "تقنية",
+              "prediction": "تقنية"
+            }
+          ]
+        },
+        "runs": [
+          [
+            2.2903007099994284,
+            157504,
+            {
+              "accuracy": 1.0,
+              "f1_macro": 1.0,
+              "test_rows": 16,
+              "rows": [
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                }
+              ]
+            }
+          ],
+          [
+            1.140640451998479,
+            157356,
+            {
+              "accuracy": 1.0,
+              "f1_macro": 1.0,
+              "test_rows": 16,
+              "rows": [
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                }
+              ]
+            }
+          ],
+          [
+            1.135310264000509,
+            157400,
+            {
+              "accuracy": 1.0,
+              "f1_macro": 1.0,
+              "test_rows": 16,
+              "rows": [
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                }
+              ]
+            }
+          ]
+        ]
+      },
+      {
+        "code": "def run():\n    import os,csv\n    from sklearn.model_selection import train_test_split\n    from sklearn.pipeline import Pipeline\n    from sklearn.feature_extraction.text import TfidfVectorizer\n    from sklearn.linear_model import LogisticRegression\n    from sklearn.metrics import accuracy_score,f1_score\n    with open(os.environ[\"CSV\"],encoding=\"utf-8\") as f: rows=list(csv.DictReader(f))\n    x,y=zip(*[(r[\"text\"],r[\"label\"]) for r in rows])\n    a,b,c,d=train_test_split(list(x),list(y),test_size=.25,random_state=42,stratify=y)\n    p=Pipeline([(\"tfidf\",TfidfVectorizer(analyzer=\"char\",ngram_range=(2,5),max_features=20000,sublinear_tf=True)),(\"classifier\",LogisticRegression(max_iter=400,random_state=42))])\n    p.fit(a,c)\n    z=p.predict(b)\n    return dict(accuracy=float(accuracy_score(d,z)),f1_macro=float(f1_score(d,z,average=\"macro\")),test_rows=len(d),rows=[dict(actual=a,prediction=str(b)) for a,b in zip(d,z)])\nprint(run())",
+        "lines": 15,
+        "seconds": 1.1164328130016656,
+        "rss_mib": 152.03515625,
+        "output": {
+          "accuracy": 1.0,
+          "f1_macro": 1.0,
+          "test_rows": 16,
+          "rows": [
+            {
+              "actual": "تقنية",
+              "prediction": "تقنية"
+            },
+            {
+              "actual": "رياضة",
+              "prediction": "رياضة"
+            },
+            {
+              "actual": "تقنية",
+              "prediction": "تقنية"
+            },
+            {
+              "actual": "رياضة",
+              "prediction": "رياضة"
+            },
+            {
+              "actual": "تقنية",
+              "prediction": "تقنية"
+            },
+            {
+              "actual": "تقنية",
+              "prediction": "تقنية"
+            },
+            {
+              "actual": "تقنية",
+              "prediction": "تقنية"
+            },
+            {
+              "actual": "رياضة",
+              "prediction": "رياضة"
+            },
+            {
+              "actual": "رياضة",
+              "prediction": "رياضة"
+            },
+            {
+              "actual": "رياضة",
+              "prediction": "رياضة"
+            },
+            {
+              "actual": "رياضة",
+              "prediction": "رياضة"
+            },
+            {
+              "actual": "تقنية",
+              "prediction": "تقنية"
+            },
+            {
+              "actual": "رياضة",
+              "prediction": "رياضة"
+            },
+            {
+              "actual": "تقنية",
+              "prediction": "تقنية"
+            },
+            {
+              "actual": "رياضة",
+              "prediction": "رياضة"
+            },
+            {
+              "actual": "تقنية",
+              "prediction": "تقنية"
+            }
+          ]
+        },
+        "runs": [
+          [
+            1.1190095559995825,
+            155684,
+            {
+              "accuracy": 1.0,
+              "f1_macro": 1.0,
+              "test_rows": 16,
+              "rows": [
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                }
+              ]
+            }
+          ],
+          [
+            1.1164328130016656,
+            155420,
+            {
+              "accuracy": 1.0,
+              "f1_macro": 1.0,
+              "test_rows": 16,
+              "rows": [
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                }
+              ]
+            }
+          ],
+          [
+            1.097321457000362,
+            155360,
+            {
+              "accuracy": 1.0,
+              "f1_macro": 1.0,
+              "test_rows": 16,
+              "rows": [
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                },
+                {
+                  "actual": "رياضة",
+                  "prediction": "رياضة"
+                },
+                {
+                  "actual": "تقنية",
+                  "prediction": "تقنية"
+                }
+              ]
+            }
+          ]
+        ]
+      }
+    ],
+    "transformers": [
+      {
+        "code": "def run():\n    import os\n    from alfarouqai import AI\n    r=AI(\"What is the capital of France?\",model=os.environ[\"MODEL\"],device=\"cpu\",max_new_tokens=24)\n    return r.data[\"text\"]\nprint(run())",
+        "lines": 6,
+        "seconds": 11.139990100000432,
+        "rss_mib": 1147.49609375,
+        "output": "The capital of France is Paris.",
+        "runs": [
+          [
+            11.139990100000432,
+            1165452,
+            "The capital of France is Paris."
+          ],
+          [
+            12.614897945999473,
+            1161056,
+            "The capital of France is Paris."
+          ],
+          [
+            5.439294907000658,
+            1175036,
+            "The capital of France is Paris."
+          ]
+        ]
+      },
+      {
+        "code": "def run():\n    import os,torch\n    from transformers import AutoTokenizer,AutoModelForCausalLM\n    torch.set_num_threads(2)\n    p=os.environ[\"MODEL\"]\n    t=AutoTokenizer.from_pretrained(p,local_files_only=True,trust_remote_code=False)\n    m=AutoModelForCausalLM.from_pretrained(p,local_files_only=True,trust_remote_code=False,use_safetensors=True,torch_dtype=torch.float32).eval()\n    s=t.apply_chat_template([dict(role=\"system\",content=\"You are a helpful assistant. Be concise and accurate.\"),dict(role=\"user\",content=\"What is the capital of France?\")],tokenize=False,add_generation_prompt=True)\n    x=t(s,return_tensors=\"pt\",truncation=True,max_length=1024)\n    with torch.inference_mode(): y=m.generate(**x,max_new_tokens=24,do_sample=False,pad_token_id=t.eos_token_id,use_cache=True)\n    return t.decode(y[0,x[\"input_ids\"].shape[1]:],skip_special_tokens=True).strip()\nprint(run())",
+        "lines": 12,
+        "seconds": 3.7534901069993793,
+        "rss_mib": 1145.55859375,
+        "output": "The capital of France is Paris.",
+        "runs": [
+          [
+            3.8233672469996236,
+            1173052,
+            "The capital of France is Paris."
+          ],
+          [
+            3.747174824000467,
+            1172712,
+            "The capital of France is Paris."
+          ],
+          [
+            3.7534901069993793,
+            1173052,
+            "The capital of France is Paris."
+          ]
+        ]
+      }
+    ]
+  }
+}

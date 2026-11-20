@@ -1,0 +1,28 @@
+<h1>مقارنة Transformers</h1><p>ثلاث عمليات منفصلة لكل جانب. الزمن وسيط لقياس بارد يشمل الاستيراد وتحميل النموذج عند الحاجة؛ RSS ذروة العملية وليس ذاكرة GPU. العينات الصغيرة ليست معيار تفوق.</p><pre><code>{
+  &quot;python&quot;: &quot;3.12.3&quot;,
+  &quot;os&quot;: &quot;Linux-6.18.15-x86_64-with-glibc2.39&quot;,
+  &quot;machine&quot;: &quot;x86_64&quot;,
+  &quot;packages&quot;: {
+    &quot;alfarouqai&quot;: &quot;0.3.0a1&quot;,
+    &quot;torch&quot;: &quot;2.6.0+cpu&quot;,
+    &quot;transformers&quot;: &quot;4.46.3&quot;,
+    &quot;scikit-learn&quot;: &quot;1.9.1&quot;,
+    &quot;opencv-python-headless&quot;: &quot;4.12.0.88&quot;
+  }
+}</code></pre><p><a href="/static/benchmarks.json">JSON</a></p><section class="card"><a href="/ar/opencv">مقارنة OpenCV</a> · 0.347 s / 0.291 s</section><section class="card"><a href="/ar/sklearn">مقارنة scikit-learn</a> · 1.141 s / 1.116 s</section><div class="compare"><section class="card"><h3>AlFarouq AI</h3><p>6 LOC · 11.140 s · 1147.5 MiB peak RSS</p><pre><code>def run():
+    import os
+    from alfarouqai import AI
+    r=AI(&quot;What is the capital of France?&quot;,model=os.environ[&quot;MODEL&quot;],device=&quot;cpu&quot;,max_new_tokens=24)
+    return r.data[&quot;text&quot;]
+print(run())</code></pre></section><section class="card"><h3>transformers</h3><p>12 LOC · 3.753 s · 1145.6 MiB peak RSS</p><pre><code>def run():
+    import os,torch
+    from transformers import AutoTokenizer,AutoModelForCausalLM
+    torch.set_num_threads(2)
+    p=os.environ[&quot;MODEL&quot;]
+    t=AutoTokenizer.from_pretrained(p,local_files_only=True,trust_remote_code=False)
+    m=AutoModelForCausalLM.from_pretrained(p,local_files_only=True,trust_remote_code=False,use_safetensors=True,torch_dtype=torch.float32).eval()
+    s=t.apply_chat_template([dict(role=&quot;system&quot;,content=&quot;You are a helpful assistant. Be concise and accurate.&quot;),dict(role=&quot;user&quot;,content=&quot;What is the capital of France?&quot;)],tokenize=False,add_generation_prompt=True)
+    x=t(s,return_tensors=&quot;pt&quot;,truncation=True,max_length=1024)
+    with torch.inference_mode(): y=m.generate(**x,max_new_tokens=24,do_sample=False,pad_token_id=t.eos_token_id,use_cache=True)
+    return t.decode(y[0,x[&quot;input_ids&quot;].shape[1]:],skip_special_tokens=True).strip()
+print(run())</code></pre></section></div><h2>المخرج المطابق</h2><pre><code>&quot;The capital of France is Paris.&quot;</code></pre><p>الأسطر ليست مقياس صعوبة شاملاً؛ الطرف المباشر لا ينفّذ كل فحوص الغلاف. الدقة لا تُعمّم خارج عينة التصنيف؛ لا توجد تسميات مستقلة للرؤية ولا اختبار جودة لغة.</p><p><a href="/static/transformers-desktop.png">لقطة المتصفح الفعلية</a></p>

@@ -1,0 +1,10 @@
+<h1>Installation</h1><pre><code>python -m venv .venv
+# Linux/macOS: source .venv/bin/activate
+# Windows: .\.venv\Scripts\Activate.ps1
+python -m pip install &quot;alfarouqai==0.3.0a1&quot;
+python -m alfarouqai --version</code></pre><pre><code>python -m pip install &quot;alfarouqai[ml,nlp]==0.3.0a1&quot;
+# From unpacked project: python -m pip install .
+# From dist: python -m pip install dist/alfarouqai-0.3.0a1-py3-none-any.whl</code></pre><pre><code>from alfarouqai import AI
+r = AI(&quot;حلل هذا النص&quot;, text=&quot;الذكاء الاصطناعي يساعد الطلاب.&quot;)
+print(r.to_dict())
+r.export(&quot;report.json&quot;)</code></pre><details><summary>Line notes</summary><ol><li value="1"><code>from alfarouqai import AI</code> — Imports names used below.</li><li value="2"><code>r = AI(&quot;حلل هذا النص&quot;, text=&quot;الذكاء الاصطناعي يساعد الطلاب.&quot;)</code> — Runs the service with these inputs and saves the Result.</li><li value="3"><code>print(r.to_dict())</code> — Converts the result to a dictionary and prints it.</li><li value="4"><code>r.export(&quot;report.json&quot;)</code> — Sets up a variable or the next execution step.</li></ol></details><p>Python 3.10+ is targeted; Linux/Python 3.12 was tested. Select the environment in VS Code/PyCharm and install in the notebook kernel with %pip. Cloud platforms were not runtime-tested.</p><a href="/en/sources">Source &amp; docs</a>

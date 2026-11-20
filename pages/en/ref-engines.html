@@ -1,0 +1,75 @@
+<h1>engines.py</h1><pre><code># Copyright (c) 2026 Khalid Salman. SPDX-License-Identifier: Apache-2.0
+&quot;&quot;&quot;Optional local ONNX/Keras inference and explicitly approved HTTP inference.&quot;&quot;&quot;
+import json
+import os
+from pathlib import Path
+import urllib.parse
+import urllib.request
+import urllib.error
+from .core import Result,ValidationError,ConsentRequired,AlFarouqError,require,input_file
+
+
+def onnx_predict(*,model_path,inputs,config):
+    np=require(&#x27;numpy&#x27;,&#x27;onnx&#x27;);onnx=require(&#x27;onnx&#x27;,&#x27;onnx&#x27;);ort=require(&#x27;onnxruntime&#x27;,&#x27;onnx&#x27;)
+    p=input_file(model_path,config)
+    model=onnx.load_model(str(p),load_external_data=False)
+    if any(t.data_location==onnx.TensorProto.EXTERNAL for t in model.graph.initializer):raise ValidationError(&#x27;External ONNX tensor data is not accepted&#x27;)
+    onnx.checker.check_model(model)
+    session=ort.InferenceSession(model.SerializeToString(),providers=[&#x27;CPUExecutionProvider&#x27;])
+    if not isinstance(inputs,dict) or set(inputs)!={i.name for i in session.get_inputs()}:raise ValidationError(&#x27;Input keys must exactly match ONNX model inputs&#x27;)
+    types={&#x27;tensor(float)&#x27;:&#x27;float32&#x27;,&#x27;tensor(double)&#x27;:&#x27;float64&#x27;,&#x27;tensor(int64)&#x27;:&#x27;int64&#x27;,&#x27;tensor(int32)&#x27;:&#x27;int32&#x27;,&#x27;tensor(bool)&#x27;:&#x27;bool&#x27;};feed={};size=0
+    for spec in session.get_inputs():
+        if spec.type not in types:raise ValidationError(&#x27;Unsupported ONNX tensor type&#x27;)
+        a=np.asarray(inputs[spec.name],dtype=types[spec.type]);size+=a.nbytes
+        if size&gt;config.max_input_bytes:raise ValidationError(&#x27;ONNX input byte budget exceeded&#x27;)
+        if a.ndim!=len(spec.shape) or any(isinstance(n,int) and n!=v for n,v in zip(spec.shape,a.shape)):raise ValidationError(&#x27;ONNX tensor shape mismatch&#x27;)
+        if a.dtype.kind==&#x27;f&#x27; and not np.isfinite(a).all():raise ValidationError(&#x27;Finite inputs required&#x27;)
+        feed[spec.name]=a
+    outputs=session.run(None,feed)
+    return Result(&#x27;onnx.predict&#x27;,{&#x27;outputs&#x27;:{meta.name:value.tolist() for meta,value in zip(session.get_outputs(),outputs)}},&#x27;onnxruntime.CPUExecutionProvider&#x27;,[&#x27;Only reviewed local models; native runtime is not an OS sandbox. External tensor data and custom-op libraries are not loaded by this adapter.&#x27;])
+
+
+def tensorflow_predict(*,model_path,inputs,config):
+    if not isinstance(inputs,list):raise ValidationError(&#x27;Keras adapter expects a JSON-style numeric input array&#x27;)
+    p=input_file(model_path,config)
+    if p.suffix!=&#x27;.keras&#x27;:raise ValidationError(&#x27;Only reviewed local .keras files are supported&#x27;)
+    tf=require(&#x27;tensorflow&#x27;,&#x27;tensorflow&#x27;);np=require(&#x27;numpy&#x27;,&#x27;tensorflow&#x27;)
+    try:
+        tf.config.threading.set_intra_op_parallelism_threads(1);tf.config.threading.set_inter_op_parallelism_threads(1)
+    except RuntimeError:
+        pass  # Respect a TensorFlow runtime that the caller already initialized.
+    a=np.asarray(inputs,dtype=&#x27;float32&#x27;)
+    if a.nbytes&gt;config.max_input_bytes or a.size==0 or not np.isfinite(a).all():raise ValidationError(&#x27;Bounded nonempty finite input array required&#x27;)
+    model=tf.keras.models.load_model(str(p),safe_mode=True,compile=False)
+    result=model(a,training=False)
+    if not hasattr(result,&#x27;numpy&#x27;):raise ValidationError(&#x27;Only single-tensor Keras outputs supported&#x27;)
+    return Result(&#x27;tensorflow.predict&#x27;,{&#x27;outputs&#x27;:result.numpy().tolist()},&#x27;tensorflow.keras.cpu&#x27;,[&#x27;safe_mode is defense in depth, not permission to load hostile files. Reviewed models only; no custom objects or training API claimed.&#x27;])
+
+
+def compatible_chat(*,prompt,endpoint,model,config,api_key_env=None,max_tokens=80):
+    from .providers import NoRedirect
+    if not config.allow_network:raise ConsentRequired(&#x27;HTTP inference requires allow_network=True&#x27;)
+    url=urllib.parse.urlsplit(endpoint)
+    if url.scheme not in (&#x27;http&#x27;,&#x27;https&#x27;) or not url.hostname or url.username or url.password or url.query or url.fragment:raise ValidationError(&#x27;Clean http(s) endpoint without credentials/query required&#x27;)
+    if url.hostname not in (&#x27;127.0.0.1&#x27;,&#x27;localhost&#x27;,&#x27;::1&#x27;):
+        if not config.allow_remote:raise ConsentRequired(&#x27;Remote inference needs allow_remote=True&#x27;)
+        if url.scheme!=&#x27;https&#x27;:raise ValidationError(&#x27;Remote inference requires HTTPS&#x27;)
+    if not isinstance(prompt,str) or not prompt.strip() or len(prompt.encode())&gt;config.max_input_bytes or not isinstance(model,str) or not model or type(max_tokens)is not int or not 1&lt;=max_tokens&lt;=1024:raise ValidationError(&#x27;Bounded prompt/model and max_tokens required&#x27;)
+    headers={&#x27;Content-Type&#x27;:&#x27;application/json&#x27;}
+    if api_key_env:
+        if not isinstance(api_key_env,str) or not api_key_env.replace(&#x27;_&#x27;,&#x27;&#x27;).isalnum():raise ValidationError(&#x27;Use an environment-variable name, never a literal API key&#x27;)
+        key=os.environ.get(api_key_env)
+        if not key:raise ValidationError(&#x27;Selected API key environment variable is empty&#x27;)
+        headers[&#x27;Authorization&#x27;]=&#x27;Bearer &#x27;+key
+    raw=json.dumps({&#x27;model&#x27;:model,&#x27;messages&#x27;:[{&#x27;role&#x27;:&#x27;user&#x27;,&#x27;content&#x27;:prompt}],&#x27;max_tokens&#x27;:max_tokens,&#x27;stream&#x27;:False,&#x27;temperature&#x27;:0}).encode()
+    request=urllib.request.Request(endpoint.rstrip(&#x27;/&#x27;)+&#x27;/chat/completions&#x27;,data=raw,headers=headers)
+    opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+    try:
+        with opener.open(request,timeout=config.timeout) as response:content=response.read(config.max_input_bytes+1)
+    except (urllib.error.URLError,OSError) as exc:raise AlFarouqError(&#x27;Compatible inference request failed; endpoint/model/status should be checked without logging secrets&#x27;) from exc
+    if len(content)&gt;config.max_input_bytes:raise ValidationError(&#x27;HTTP response byte budget exceeded&#x27;)
+    try:obj=json.loads(content);text=obj[&#x27;choices&#x27;][0][&#x27;message&#x27;][&#x27;content&#x27;]
+    except (ValueError,KeyError,IndexError,TypeError) as exc:raise ValidationError(&#x27;Invalid OpenAI-compatible response envelope&#x27;) from exc
+    if not isinstance(text,str):raise ValidationError(&#x27;Expected textual model response&#x27;)
+    return Result(&#x27;llm.compatible&#x27;,{&#x27;text&#x27;:text,&#x27;model&#x27;:obj.get(&#x27;model&#x27;,model)},&#x27;openai-compatible-http&#x27;,[&#x27;Protocol compatible with vLLM-like endpoints; no claim that a particular third-party server or cloud model was deployed/tested. Provider terms/costs remain user responsibility.&#x27;])
+</code></pre>

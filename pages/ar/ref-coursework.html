@@ -1,0 +1,26 @@
+<h1>coursework.py</h1><pre><code># Copyright (c) 2026 Khalid Salman. SPDX-License-Identifier: Apache-2.0
+&quot;&quot;&quot;Classical AI coursework: real shortest-path search, not a robot controller.&quot;&quot;&quot;
+import heapq
+from .core import Result,ValidationError
+
+def search(*,grid,start,goal,config):
+    if not isinstance(grid,list) or not grid or len(grid)&gt;200 or not isinstance(grid[0],list) or not grid[0] or len(grid[0])&gt;200 or any(not isinstance(r,list) or len(r)!=len(grid[0]) or any(type(v)is not int or v not in (0,1) for v in r) for r in grid):raise ValidationError(&#x27;Rectangular binary grid &lt;=200x200 required: 0 free, 1 blocked&#x27;)
+    h,w=len(grid),len(grid[0])
+    def point(p):return isinstance(p,(tuple,list)) and len(p)==2 and all(type(v)is int for v in p) and 0&lt;=p[0]&lt;h and 0&lt;=p[1]&lt;w and grid[p[0]][p[1]]==0
+    if not point(start) or not point(goal):raise ValidationError(&#x27;Valid free start/goal [row,column] required&#x27;)
+    start,goal=tuple(start),tuple(goal);queue=[(0,0,start)];cost={start:0};parents={};expanded=0
+    while queue:
+        _,distance,node=heapq.heappop(queue)
+        if distance!=cost[node]:continue
+        expanded+=1
+        if node==goal:
+            path=[node]
+            while path[-1]!=start:path.append(parents[path[-1]])
+            path.reverse()
+            return Result(&#x27;ai.search&#x27;,{&#x27;found&#x27;:True,&#x27;cost&#x27;:distance,&#x27;path&#x27;:[list(p) for p in path],&#x27;expanded&#x27;:expanded,&#x27;rows&#x27;:[{&#x27;step&#x27;:i,&#x27;row&#x27;:r,&#x27;column&#x27;:c} for i,(r,c) in enumerate(path)]},&#x27;stdlib.A-star-Manhattan&#x27;,[&#x27;Four-neighbor unit-cost grid exercise, not autonomous navigation or robot safety.&#x27;])
+        for dr,dc in ((1,0),(-1,0),(0,1),(0,-1)):
+            nxt=node[0]+dr,node[1]+dc
+            if point(nxt) and distance+1&lt;cost.get(nxt,float(&#x27;inf&#x27;)):
+                cost[nxt]=distance+1;parents[nxt]=node;heuristic=abs(nxt[0]-goal[0])+abs(nxt[1]-goal[1]);heapq.heappush(queue,(distance+1+heuristic,distance+1,nxt))
+    return Result(&#x27;ai.search&#x27;,{&#x27;found&#x27;:False,&#x27;cost&#x27;:None,&#x27;path&#x27;:[],&#x27;expanded&#x27;:expanded,&#x27;rows&#x27;:[]},&#x27;stdlib.A-star-Manhattan&#x27;,[&#x27;No path found in the provided static grid.&#x27;])
+</code></pre>

@@ -1,0 +1,98 @@
+<h1>business.py</h1><pre><code># Copyright (c) 2026 Khalid Salman. SPDX-License-Identifier: Apache-2.0
+&quot;&quot;&quot;Practical business services with explicit units, periods and baseline limits.&quot;&quot;&quot;
+import re
+import statistics
+from collections import Counter
+from .core import Result, ValidationError, require
+from .local import read_csv, finite_number
+
+
+def infer_column(columns,requested,candidates):
+    if requested:
+        if requested not in columns:raise ValidationError(f&#x27;Unknown column: {requested}&#x27;)
+        return requested
+    matches=[c for c in columns if c.casefold().strip() in candidates]
+    if len(matches)!=1:raise ValidationError(f&#x27;Specify an unambiguous column; candidates found: {matches}&#x27;)
+    return matches[0]
+
+
+def sales_forecast(*,data,config,date_column=None,value_column=None,horizon=1):
+    pd=require(&#x27;pandas&#x27;,&#x27;ml&#x27;);np=require(&#x27;numpy&#x27;,&#x27;ml&#x27;);_,rows=read_csv(data,config)
+    date_column=infer_column(rows[0],date_column,{&#x27;date&#x27;,&#x27;التاريخ&#x27;,&#x27;month&#x27;,&#x27;الشهر&#x27;})
+    value_column=infer_column(rows[0],value_column,{&#x27;sales&#x27;,&#x27;المبيعات&#x27;,&#x27;revenue&#x27;,&#x27;الايرادات&#x27;,&#x27;الإيرادات&#x27;,&#x27;amount&#x27;})
+    if date_column==value_column or type(horizon)is not int or not 1&lt;=horizon&lt;=24:raise ValidationError(&#x27;Distinct date/value columns; horizon 1..24 required&#x27;)
+    parsed=[]
+    for row in rows:
+        raw=row[date_column]
+        if not re.fullmatch(r&#x27;\d{4}-\d{2}(?:-\d{2})?&#x27;,raw):raise ValidationError(&#x27;Dates must be ISO YYYY-MM or YYYY-MM-DD; no locale guessing&#x27;)
+        value=finite_number(row[value_column])
+        if value is None:raise ValidationError(&#x27;Sales values must be finite numbers&#x27;)
+        try:period=pd.Period(raw,freq=&#x27;M&#x27;)
+        except ValueError as exc:raise ValidationError(&#x27;Invalid calendar date&#x27;) from exc
+        # Period alone accepts some invalid day strings; validate full dates as well.
+        if len(raw)==10:
+            import datetime
+            try:datetime.date.fromisoformat(raw)
+            except ValueError as exc:raise ValidationError(&#x27;Invalid ISO calendar date&#x27;) from exc
+        parsed.append((period,value))
+    aggregated={}
+    for month,value in parsed:aggregated[month]=aggregated.get(month,0.)+value
+    months=sorted(aggregated)
+    if len(months)&lt;6:raise ValidationError(&#x27;Need at least six distinct historical months&#x27;)
+    expected=list(pd.period_range(months[0],months[-1],freq=&#x27;M&#x27;))
+    if months!=expected:raise ValidationError(&#x27;Historical months contain gaps. Supply complete periods; missing months are not silently treated as zero.&#x27;)
+    y=np.array([aggregated[m] for m in months]);split=max(3,len(y)-max(1,min(3,len(y)//4)))
+    coefficient=np.polyfit(np.arange(split),y[:split],1)
+    predicted=np.polyval(coefficient,np.arange(split,len(y)));method=&#x27;linear-trend&#x27;
+    mae=float(np.abs(predicted-y[split:]).mean())
+    # Seasonal baseline is compared only when its holdout can use a full previous year.
+    if split&gt;=12:
+        seasonal=np.array([y[i-12] for i in range(split,len(y))]);seasonal_mae=float(np.abs(seasonal-y[split:]).mean())
+        if seasonal_mae&lt;mae:mae=seasonal_mae;method=&#x27;seasonal-naive-12&#x27;
+    future=list(pd.period_range(months[-1]+1,periods=horizon,freq=&#x27;M&#x27;))
+    if method==&#x27;seasonal-naive-12&#x27;:
+        values=[]
+        for i in range(horizon):values.append(float(y[len(y)+i-12]) if i&lt;12 else values[i-12])
+    else:
+        coefficient=np.polyfit(np.arange(len(y)),y,1);values=np.polyval(coefficient,np.arange(len(y),len(y)+horizon)).tolist()
+    return Result(&#x27;sales.forecast&#x27;,{&#x27;date_column&#x27;:date_column,&#x27;value_column&#x27;:value_column,&#x27;history_months&#x27;:len(y),&#x27;holdout_months&#x27;:len(y)-split,&#x27;holdout_mae&#x27;:mae,&#x27;selected_baseline&#x27;:method,&#x27;history&#x27;:[{&#x27;month&#x27;:str(m),&#x27;total&#x27;:float(aggregated[m])} for m in months],&#x27;rows&#x27;:[{&#x27;month&#x27;:str(m),&#x27;forecast&#x27;:float(v)} for m,v in zip(future,values)]},&#x27;pandas.monthly-aggregation+numpy.temporal-baseline&#x27;,[&#x27;Forecasts are estimates, not guaranteed revenue. No calibrated uncertainty interval, promotion/exogenous or causal model. Negative forecasts are not silently clipped.&#x27;])
+
+
+def clean(*,data,config):
+    _,rows=read_csv(data,config);seen=set();unique=[]
+    for row in rows:
+        normalized={k:v.strip() for k,v in row.items()};key=tuple(normalized.items())
+        if key not in seen:unique.append(normalized);seen.add(key)
+    return Result(&#x27;data.clean&#x27;,{&#x27;input_rows&#x27;:len(rows),&#x27;duplicates_removed&#x27;:len(rows)-len(unique),&#x27;missing_by_column&#x27;:{c:sum(not r[c] for r in unique) for c in rows[0]},&#x27;rows&#x27;:unique},&#x27;stdlib.explicit-dedup&#x27;,[&#x27;Whitespace and exact duplicates only. No arbitrary imputation or destructive in-place overwrite. Review missing-value semantics before modeling.&#x27;])
+
+
+def redact(*,text,config):
+    if not isinstance(text,str) or len(text.encode())&gt;config.max_input_bytes:raise ValidationError(&#x27;Bounded text string required&#x27;)
+    result=text;counts={}
+    patterns={&#x27;EMAIL&#x27;:r&#x27;\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b&#x27;,&#x27;PHONE&#x27;:r&#x27;(?&lt;!\w)\+?\d[\d ()\-]{7,}\d(?!\w)&#x27;}
+    for kind,pattern in patterns.items():result,count=re.subn(pattern,&#x27;[&#x27;+kind+&#x27;]&#x27;,result);counts[kind]=count
+    return Result(&#x27;privacy.redact&#x27;,{&#x27;text&#x27;:result,&#x27;counts&#x27;:counts},&#x27;stdlib.regex&#x27;,[&#x27;Limited email/phone masking, not comprehensive PII anonymization or HIPAA/GDPR compliance. Numbers can be false positives; names/medical identifiers may remain.&#x27;])
+
+
+def reconcile(*,left,right,key,amount_column,config,tolerance=.01):
+    if not isinstance(tolerance,(int,float)) or finite_number(tolerance)is None or tolerance&lt;0:raise ValidationError(&#x27;Nonnegative finite tolerance required&#x27;)
+    _,a=read_csv(left,config);_,b=read_csv(right,config)
+    if key==amount_column or any(c not in rows[0] for rows in (a,b) for c in (key,amount_column)):raise ValidationError(&#x27;Distinct existing key/amount columns required&#x27;)
+    def index(rows):
+        result={}
+        from decimal import Decimal,InvalidOperation
+        for row in rows:
+            if not row[key] or row[key] in result:raise ValidationError(&#x27;Unique nonempty transaction keys required&#x27;)
+            try:v=Decimal(row[amount_column])
+            except InvalidOperation as exc:raise ValidationError(&#x27;Amount must be numeric&#x27;) from exc
+            if not v.is_finite():raise ValidationError(&#x27;Amount must be finite&#x27;)
+            result[row[key]]=v
+        return result
+    from decimal import Decimal
+    aa,bb=index(a),index(b);rows=[]
+    for k in sorted(set(aa)|set(bb)):
+        delta=aa[k]-bb[k] if k in aa and k in bb else None
+        status=&#x27;missing-left&#x27; if k not in aa else &#x27;missing-right&#x27; if k not in bb else &#x27;matched&#x27; if abs(delta)&lt;=Decimal(str(tolerance)) else &#x27;amount-mismatch&#x27;
+        rows.append({&#x27;key&#x27;:k,&#x27;status&#x27;:status,&#x27;difference&#x27;:str(delta) if delta is not None else None})
+    return Result(&#x27;finance.reconcile&#x27;,{&#x27;counts&#x27;:dict(Counter(r[&#x27;status&#x27;] for r in rows)),&#x27;rows&#x27;:rows},&#x27;decimal.keyed-reconciliation&#x27;,[&#x27;Operational reconciliation only, not fraud detection, investment advice or automated payment approval. Currency/unit must already match.&#x27;])
+</code></pre>

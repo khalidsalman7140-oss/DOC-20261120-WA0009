@@ -1,0 +1,12 @@
+<h1>اختبارات الأداء</h1><p>ثلاث عمليات منفصلة لكل جانب. الزمن وسيط لقياس بارد يشمل الاستيراد وتحميل النموذج عند الحاجة؛ RSS ذروة العملية وليس ذاكرة GPU. العينات الصغيرة ليست معيار تفوق.</p><pre><code>{
+  &quot;python&quot;: &quot;3.12.3&quot;,
+  &quot;os&quot;: &quot;Linux-6.18.15-x86_64-with-glibc2.39&quot;,
+  &quot;machine&quot;: &quot;x86_64&quot;,
+  &quot;packages&quot;: {
+    &quot;alfarouqai&quot;: &quot;0.3.0a1&quot;,
+    &quot;torch&quot;: &quot;2.6.0+cpu&quot;,
+    &quot;transformers&quot;: &quot;4.46.3&quot;,
+    &quot;scikit-learn&quot;: &quot;1.9.1&quot;,
+    &quot;opencv-python-headless&quot;: &quot;4.12.0.88&quot;
+  }
+}</code></pre><p><a href="/static/benchmarks.json">JSON</a></p><section class="card"><a href="/ar/opencv">مقارنة OpenCV</a> · 0.347 s / 0.291 s</section><section class="card"><a href="/ar/sklearn">مقارنة scikit-learn</a> · 1.141 s / 1.116 s</section><section class="card"><a href="/ar/transformers">مقارنة Transformers</a> · 11.140 s / 3.753 s</section>

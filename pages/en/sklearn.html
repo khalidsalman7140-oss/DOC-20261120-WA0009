@@ -1,0 +1,101 @@
+<h1>scikit-learn comparison</h1><p>Three fresh processes per side. Median cold elapsed includes imports and model load where applicable; RSS is peak process memory, not GPU memory. Small fixtures do not establish superiority.</p><pre><code>{
+  &quot;python&quot;: &quot;3.12.3&quot;,
+  &quot;os&quot;: &quot;Linux-6.18.15-x86_64-with-glibc2.39&quot;,
+  &quot;machine&quot;: &quot;x86_64&quot;,
+  &quot;packages&quot;: {
+    &quot;alfarouqai&quot;: &quot;0.3.0a1&quot;,
+    &quot;torch&quot;: &quot;2.6.0+cpu&quot;,
+    &quot;transformers&quot;: &quot;4.46.3&quot;,
+    &quot;scikit-learn&quot;: &quot;1.9.1&quot;,
+    &quot;opencv-python-headless&quot;: &quot;4.12.0.88&quot;
+  }
+}</code></pre><p><a href="/static/benchmarks.json">JSON</a></p><section class="card"><a href="/en/opencv">OpenCV comparison</a> · 0.347 s / 0.291 s</section><div class="compare"><section class="card"><h3>AlFarouq AI</h3><p>6 LOC · 1.141 s · 153.8 MiB peak RSS</p><pre><code>def run():
+    import os
+    from alfarouqai import Client
+    r=Client().run(&quot;nlp.train&quot;,data=os.environ[&quot;CSV&quot;],text_column=&quot;text&quot;,target=&quot;label&quot;)
+    return {k:r.data[k] for k in (&quot;accuracy&quot;,&quot;f1_macro&quot;,&quot;test_rows&quot;,&quot;rows&quot;)}
+print(run())</code></pre></section><section class="card"><h3>sklearn</h3><p>15 LOC · 1.116 s · 152.0 MiB peak RSS</p><pre><code>def run():
+    import os,csv
+    from sklearn.model_selection import train_test_split
+    from sklearn.pipeline import Pipeline
+    from sklearn.feature_extraction.text import TfidfVectorizer
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.metrics import accuracy_score,f1_score
+    with open(os.environ[&quot;CSV&quot;],encoding=&quot;utf-8&quot;) as f: rows=list(csv.DictReader(f))
+    x,y=zip(*[(r[&quot;text&quot;],r[&quot;label&quot;]) for r in rows])
+    a,b,c,d=train_test_split(list(x),list(y),test_size=.25,random_state=42,stratify=y)
+    p=Pipeline([(&quot;tfidf&quot;,TfidfVectorizer(analyzer=&quot;char&quot;,ngram_range=(2,5),max_features=20000,sublinear_tf=True)),(&quot;classifier&quot;,LogisticRegression(max_iter=400,random_state=42))])
+    p.fit(a,c)
+    z=p.predict(b)
+    return dict(accuracy=float(accuracy_score(d,z)),f1_macro=float(f1_score(d,z,average=&quot;macro&quot;)),test_rows=len(d),rows=[dict(actual=a,prediction=str(b)) for a,b in zip(d,z)])
+print(run())</code></pre></section></div><h2>Matching output</h2><pre><code>{
+  &quot;accuracy&quot;: 1.0,
+  &quot;f1_macro&quot;: 1.0,
+  &quot;test_rows&quot;: 16,
+  &quot;rows&quot;: [
+    {
+      &quot;actual&quot;: &quot;تقنية&quot;,
+      &quot;prediction&quot;: &quot;تقنية&quot;
+    },
+    {
+      &quot;actual&quot;: &quot;رياضة&quot;,
+      &quot;prediction&quot;: &quot;رياضة&quot;
+    },
+    {
+      &quot;actual&quot;: &quot;تقنية&quot;,
+      &quot;prediction&quot;: &quot;تقنية&quot;
+    },
+    {
+      &quot;actual&quot;: &quot;رياضة&quot;,
+      &quot;prediction&quot;: &quot;رياضة&quot;
+    },
+    {
+      &quot;actual&quot;: &quot;تقنية&quot;,
+      &quot;prediction&quot;: &quot;تقنية&quot;
+    },
+    {
+      &quot;actual&quot;: &quot;تقنية&quot;,
+      &quot;prediction&quot;: &quot;تقنية&quot;
+    },
+    {
+      &quot;actual&quot;: &quot;تقنية&quot;,
+      &quot;prediction&quot;: &quot;تقنية&quot;
+    },
+    {
+      &quot;actual&quot;: &quot;رياضة&quot;,
+      &quot;prediction&quot;: &quot;رياضة&quot;
+    },
+    {
+      &quot;actual&quot;: &quot;رياضة&quot;,
+      &quot;prediction&quot;: &quot;رياضة&quot;
+    },
+    {
+      &quot;actual&quot;: &quot;رياضة&quot;,
+      &quot;prediction&quot;: &quot;رياضة&quot;
+    },
+    {
+      &quot;actual&quot;: &quot;رياضة&quot;,
+      &quot;prediction&quot;: &quot;رياضة&quot;
+    },
+    {
+      &quot;actual&quot;: &quot;تقنية&quot;,
+      &quot;prediction&quot;: &quot;تقنية&quot;
+    },
+    {
+      &quot;actual&quot;: &quot;رياضة&quot;,
+      &quot;prediction&quot;: &quot;رياضة&quot;
+    },
+    {
+      &quot;actual&quot;: &quot;تقنية&quot;,
+      &quot;prediction&quot;: &quot;تقنية&quot;
+    },
+    {
+      &quot;actual&quot;: &quot;رياضة&quot;,
+      &quot;prediction&quot;: &quot;رياضة&quot;
+    },
+    {
+      &quot;actual&quot;: &quot;تقنية&quot;,
+      &quot;prediction&quot;: &quot;تقنية&quot;
+    }
+  ]
+}</code></pre><p>LOC is not a comprehensive complexity metric; the direct side omits some wrapper checks. Classifier accuracy is fixture-only; vision has no independent ground truth, and there is no language quality benchmark.</p><p><a href="/static/sklearn-desktop.png">Actual browser screenshot</a></p>

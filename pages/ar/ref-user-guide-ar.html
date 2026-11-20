@@ -1,0 +1,1093 @@
+<h1>USER_GUIDE_AR.md</h1><pre><code># دليل المستخدم والمطور — AlFarouq AI 0.3.0a1
+© 2026 خالد سلمان — اليمن — هندسة حلول الذكاء الاصطناعي.
+البريد: khalidsalman7140@gmail.com. بيانات المؤسس كما قدمها، وصورته الأصلية محفوظة.
+
+## 1. ما هي المكتبة؟
+واجهة Python محلية أولاً توحّد خدمات نصوص وصور وصوت ومستندات وبيانات وتعلم آلي
+وواجهات نماذج ووكلاء وأدوات صناعية ودفاعية. هدفها تقليل الأكواد المتكررة وإظهار
+المحرك والنتيجة والتحذيرات. ليست نموذجاً واحداً يعرف كل شيء ولا ضماناً لدقة
+بحثية أو أمان إنتاجي أو قدرة تشغيل أكبر النماذج على أي جهاز.
+
+المسار للمبتدئ: تثبيت النواة، تحليل نص، تصدير النتيجة، ثم تثبيت إضافة لمشروعه.
+المحترف يستطيع تحديد task والمحرك والنموذج والحدود وكتابة plugin دون استبدال النواة.
+
+## 2. المتطلبات والتثبيت من النسخة المرفقة
+Python 3.10 أو أحدث؛ الاختبار الفعلي هنا Python 3.12/Linux/CPU فقط. تنزيل ZIP
+وفكّه، ثم افتح Terminal في المجلد الذي يحتوي pyproject.toml. لا تختَر أي حزمة
+مشابهة على PyPI قبل التحقق من رابط النشر الرسمي؛ لم ينشر الإصدار في هذه المهمة.
+```bash
+python -m venv .venv
+# Windows PowerShell: .\.\.venv\Scripts\Activate.ps1
+# Linux/macOS: source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install .
+python -m alfarouqai --version
+```
+
+بدلاً من تثبيت المصدر، ثبّت wheel داخل dist بالأمر `python -m pip install dist/alfarouqai-0.3.0a1-py3-none-any.whl`.
+لا تثبت المصدر والـwheel معاً في خطوة التحقق نفسها. النواة بلا تبعيات إلزامية؛
+التبعيات الاختيارية في pyproject.toml. لتصنيف نصوص `python -m pip install &#x27;.[nlp,ml]&#x27;`؛
+للرؤية `&#x27;.[torchvision,vision]&#x27;`، وللنماذج النصية `&#x27;.[local]&#x27;` وللبحث `&#x27;.[vector]&#x27;`.
+Tesseract OCR وespeak-ng ووسيط MQTT برامج نظام مستقلة، وليست pip packages مضمونة.
+لا يتم تنزيل وزن أو تثبيت dependency أو تنفيذ network عند import.
+
+## 3. أول برنامج وعرض النتيجة
+احفظ النص في app.py وشغّل `python app.py`:
+```python
+from alfarouqai import AI, Client, Config
+result = AI(&quot;حلل هذا النص&quot;, text=&quot;الذكاء الاصطناعي يساعد الطلاب.&quot;)
+print(result.to_dict())
+result.export(&quot;text-report.json&quot;)
+client = Client(Config(verbose=True))
+print(client.capabilities())
+```
+
+Result.data هي البيانات، backend يبين المحرك، warnings حدود النتيجة، provenance
+وقت التنفيذ وإصدار المكتبة ومعلومات المصدر حيث يتاح. export يرفض استبدال ملف
+قائم إلا overwrite=True، ويدعم JSON/CSV/Markdown/HTML/TXT. لا يفترض عرض النتائج
+تلقائياً داخل كل notebook؛ استخدم print أو display. verbose يعرض بداية/نهاية
+وأخطاء التنفيذ في stderr ولا يخفي تحذيرات المحركات.
+
+## 4. الوصف المختصر مقابل الخدمة الصريحة
+`AI(&quot;حلل هذا الملف واستخرج أهم المعلومات&quot;, file=&quot;report.txt&quot;)` يختار document.insights.
+`AI(&quot;حلل المبيعات وتوقع الشهر القادم&quot;, data=&quot;sales.csv&quot;, date_column=&quot;date&quot;, value_column=&quot;sales&quot;)`
+يستخدم sales.forecast إذا طابقت الأعمدة الصيغة. استعمل `Client().plan(...)` للمراجعة
+قبل التنفيذ و`Client().run(&quot;اسم.الخدمة&quot;, ...)` لتجنب الغموض. لا يختار target لتدريب
+تصنيف، ولا صورة مرجعية للعيوب، ولا كلمة مرور أو منفذ جهاز من عنده. prompt عام بلا
+ملف يذهب للنموذج النصي المحلي مع الموافقات/الأوزان؛ هذه ليست برمجة آلية مفتوحة
+لتنفيذ أي أمر طبيعي. المرجع الكامل يشرح المدخلات الدقيقة لكل خدمة بأمثلة منفذة.
+
+## 5. النماذج والموارد
+```python
+from alfarouqai import AI, Config, prepare_model, environment, model_plan, Model
+print(environment())
+print(model_plan(70, precision_bits=4).to_dict())
+# Explicitly approves network + weights download; review license/storage first.
+cfg = Config(allow_network=True, allow_model_download=True)
+prepare_model(&quot;smollm2-135m&quot;, config=cfg)
+result = AI(&quot;What is the capital of France?&quot;, model=&quot;smollm2-135m&quot;, device=&quot;auto&quot;, config=cfg)
+print(result.to_dict())
+# A reusable model avoids reloading for every call.
+with Model(&quot;smollm2-135m&quot;, config=cfg, device=&quot;cpu&quot;) as model:
+    print(model(&quot;Explain Python briefly.&quot;).data)
+```
+
+التنزيل في هذا المقطع يتطلب اتصالاً وموافقة صريحة؛ التحقق السابق استخدم أوزاناً
+محلية حقيقية، ولا يعيد المثال هنا ادعاء نجاح كل اتصال بالمستودع. النموذج التجريبي
+135M إنجليزي محدود؛ لا تصفه بأنه نموذج عربي قوي. لا حدود اصطناعية لأسماء خادمك،
+لكن تشغيل مجلد محلي مقيد بعمارة causal LM تدعمها Transformers وبـsafetensors دون
+remote code. device=auto يختار CUDA المتاح للمحرك أو CPU؛ لم يتوفر GPU لاختباره.
+model_plan تقدير وزن/هامش لا يضمن fit ولا يحسب KV cache أو كل التكميم والتوازي.
+لا تنزيل تلقائي لنموذج 70B لمجرد أن حساب حجمه ممكن.
+
+## 6. Ollama وvLLM والخدمات الخارجية
+```python
+from alfarouqai import AI, Config
+# Requires your already running compatible inference server. Not a live-service test.
+r = AI(&quot;Explain Python briefly.&quot;, model=&quot;YOUR_SERVER_MODEL&quot;,
+       backend=&quot;compatible&quot;, endpoint=&quot;http://127.0.0.1:8000/v1&quot;,
+       config=Config(allow_network=True))
+print(r.data)
+```
+
+backend=&quot;ollama&quot; يوجّه إلى Ollama مع endpoint صريح أو localhost الافتراضي.
+اختبرت بروتوكولات Ollama/OpenAI-compatible بخادم مرجعي يستخدم نموذجاً حقيقياً؛
+لم يشغّل daemon Ollama أو vLLM الأصلي هنا. للخادم البعيد استخدم HTTPS و
+Config(allow_network=True, allow_remote=True)، وapi_key_env=&quot;YOUR_API_KEY_VARIABLE&quot;
+بعد وضع المفتاح في secrets/متغير البيئة خارج الكود. لا تشارك المفتاح في notebook.
+تنصيب خادم ضخم وتوزيع GPU والتكميم مسؤولية بيئة الاستدلال، لا وعد من البوابة.
+
+## 7. البيئات والهاتف
+VS Code: افتح المجلد ثم Python: Select Interpreter واختر .venv. PyCharm: اختر
+Existing Interpreter نفسه. Terminal وdebugger يجب أن يستعملا المفسر نفسه.
+Jupyter: ثبّت ipykernel في البيئة واختر kernel الصحيح. Colab/Kaggle: ارفع ZIP
+أو wheel وفكّه داخل runtime ثم `%pip install /path/to/wheel.whl`، غيّر current
+working directory إلى جذر المصدر لأمثلة guide_support. أسرار الحساب من Secrets
+لا من النص. storage المؤقت يزول؛ نزّل النتائج. تفعيل accelerator لا يعني أن كل
+خدمة تستعمل GPU؛ التحقق المحلي لا يثبت تشغيل كل منصة أو Windows/macOS.
+Hugging Face Spaces: راجع deploy/huggingface؛ الأمر يحتاج حساباً وتراخيص وموارد.
+GitHub Codespaces: شغل نفس بيئة Python مع مراعاة حدود ومسؤولية تكلفة المزود.
+الهاتف لقراءة HTML/Markdown وتنزيل ZIP وفكّه؛ للحساب استعمل متصفح Colab أو خادمك.
+Python+PyTorch على Android ليس مساراً مختبراً ولا نوعد بتثبيت CUDA أو TensorFlow فيه.
+
+## 8. الخدمات والمشروعات العملية
+مرجع ALFAROUQ_AI_COMPLETE_CODING_GUIDE.md يتضمن جميع القدرات المسجلة، تهيئة بيانات
+تعليمية، لكل خدمة كود نُفذ فعلياً ومقتطف ناتج ومحرك. شغّل من جذر المشروع
+`python examples/guide/arabic_process.py` مثلاً، ثم بدّل المدخلات ببياناتك.
+مجموعة الأمثلة ليست قياس جودة مستقل. المراجع/الfixtures بيانات تعليمية مصطنعة
+إلا صورة المؤسس ومعلومات النماذج. المشروعات المقترحة:
+1. مقرر NLP عربي: تنظيف وتطبيع وISRI واستخراج خصائص، تدريب Pipeline TF-IDF+LogisticRegression
+وتقييم واختبار نصوص جديدة وحفظ النموذج. المواضيع LDA والتشابه اللفظي ليسا embeddings.
+2. مشروع مبيعات: CSV بتواريخ ISO وأشهر مكتملة، تنبؤ زمني مع baseline وحدود. راجع
+الأشهر المفقودة ولا تستخدم التقسيم العشوائي لتقرير أداء السلاسل الزمنية.
+3. مصنع: حساسات وSPC وإنتاجية ومقارنة مرجعية للصور وصيانة مسماة؛ لا كاشف عيوب شامل،
+لا سلامة تشغيل آلي، لا RUL، ولا اختبار PLC مادي. MQTT/Modbus/Serial بموافقة فقط.
+4. مطور: مراجعة AST وملخص SQLite وتوليد كود/اختبارات غير موثوقين ومراجعتهم يدوياً.
+code.test يشغل كوداً يملك المستخدم ثقته؛ subprocess ليس عزلاً أمنياً.
+5. باحث: قراءة ملفات وRAG ومصادر وتصدير وتقارير؛ تحقق من إجابات النموذج والحقوق.
+6. مؤسسة: تجميع CSV ومطابقة دفاتر مالية وإخفاء أنماط بيانات تقريبياً؛ لا اعتماد
+طبي/مصرفي/تشريعي ولا ادعاء امتثال شامل.
+
+## 9. المشاكل والأمان
+MissingDependency: ثبّت extra في نفس البيئة. ConsentRequired: راجع سبب طلب الشبكة
+أو النموذج أو الأجهزة، ثم وافق قصداً. UnsupportedTask: عين task صريحاً أو Inputs.
+ValidationError: اقرأ الأعمدة والحدود والملفات. نفاد الذاكرة: أغلق Model واستعمل
+عمليات معزولة أو نموذجاً أصغر أو endpoint؛ لا تشغّل جميع النماذج معاً على 2GB RAM.
+لا تحفظ مفاتيح أو بيانات مرضى في Git. لا تفك pickle مجهولاً، استخدم safetensors
+لشبكات PyTorch وskops بمراجعة trusted types. RAG قد يتلقى prompt injection من
+المستند؛ المصدر غير الموثوق بيانات لا تعليمات. API يحتاج TLS ومراجعة أمان وحدود
+حمل قبل الإنتاج. النماذج تولد أخطاء وقد تكون منحازة؛ الإنسان صاحب القرار.
+
+## 10. التطوير والتحقق والترخيص
+اقرأ CONTRIBUTING.md، استخدم venv وpytest، ولا تغير اسم خدمة قديمة دون migration.
+run_verification.py ينفذ عمالاً معزولة؛ --installed يتحقق من wheel دون src path.
+verify_coding_guide.py يعيد تنفيذ نصوص الدليل مع أوزان وبرامج النظام الجاهزة.
+الترخيص الحالي للكود الأصلي Apache-2.0 تنفيذاً لطلب المصدر المفتوح الأحدث، مع بقاء
+حقوق التأليف لخالد سلمان. هذا يمنح حقوق استعمال/تعديل وفق الرخصة ولا يعني منع
+الجمهور من النسخ؛ هوية وصورة المؤسس محفوظتان بشروط مستقلة. تراخيص أوزان/بيانات
+المكتبات لا تنتقل تلقائياً إلى رخصة المشروع. لم يتم نشر شيء علناً. دليل المالك
+خاص ويستبعد من staging النشر. شروط «لا نسخ مطلقاً» لا تجتمع مع source open OSI.
+
+## 11. فهرس القدرات وأمثلة النسخ
+التهيئة المشتركة ثم كتل الخدمات التالية مطابقة لكتالوج الاختبار؛ تفاصيل نواتجها في المرجع الشامل.
+```python
+from pathlib import Path
+import tempfile, threading
+from alfarouqai import AI, Client, Config, Scheduler, prepare_model
+from examples.guide_support import make_fixtures, media_fixtures, model_server, broker, modbus_server, create_onnx
+ROOT = Path.cwd()  # run from the unpacked AlFarouqAI directory
+PHOTO = ROOT/&#x27;identity/founder/khalid-salman-original.jpg&#x27;
+workspace = tempfile.TemporaryDirectory()
+DATA, OUT = make_fixtures(workspace.name)
+ai = Client()
+
+```
+### `text.analyze`
+Extractive Arabic/English text statistics and summary
+
+Extra: `core/system`. Required: `text`.
+
+```python
+text_analyze(*, text, config: &#x27;Config&#x27;, **kwargs)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;text.analyze&#x27;, text=&#x27;الذكاء الاصطناعي يساعد الطلاب. Python helps researchers.&#x27;)
+```
+
+### `data.profile`
+Profile a UTF-8 CSV with missing values and numeric statistics
+
+Extra: `core/system`. Required: `data`.
+
+```python
+data_profile(*, data, config, **kwargs)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;data.profile&#x27;, data=DATA/&#x27;numeric.csv&#x27;)
+```
+
+### `ml.train`
+Train/test a RandomForest with explicit target/problem
+
+Extra: `ml`. Required: `data, target, problem`.
+
+```python
+train_report(*, data, target, problem, config, test_size=0.25, seed=42)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;ml.train&#x27;, data=DATA/&#x27;numeric.csv&#x27;, target=&#x27;target&#x27;, problem=&#x27;classification&#x27;)
+```
+
+### `image.analyze`
+Local image statistics and frontal face detection
+
+Extra: `vision`. Required: `image`.
+
+```python
+image_analyze(*, image, config, detect_faces=True, **kwargs)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;image.analyze&#x27;, image=PHOTO)
+```
+
+### `image.objects`
+General object detection using reviewed local model weights
+
+Extra: `objects`. Required: `image, model_path`.
+
+```python
+objects_detect(*, image, model_path, config, **kwargs)
+```
+
+**Experimental / actual-weight inference not verified:** Legacy local object adapter; use tested vision.detect when appropriate.
+
+### `video.motion`
+Bounded frame-difference motion regions
+
+Extra: `vision`. Required: `video`.
+
+```python
+video_motion(*, video, config, min_area=300, max_frames=None, **kwargs)
+```
+
+Executed service block after the common setup below:
+```python
+media_fixtures(DATA, PHOTO)
+result = ai.run(&#x27;video.motion&#x27;, video=DATA/&#x27;clip.avi&#x27;, max_frames=3)
+```
+
+### `audio.info`
+PCM WAV metadata
+
+Extra: `core/system`. Required: `audio`.
+
+```python
+audio_info(*, audio, config, **kwargs)
+```
+
+Executed service block after the common setup below:
+```python
+media_fixtures(DATA, PHOTO)
+result = ai.run(&#x27;audio.info&#x27;, audio=DATA/&#x27;silence.wav&#x27;)
+```
+
+### `speech.transcribe`
+Whisper transcription with an explicit local model
+
+Extra: `speech`. Required: `audio`.
+
+```python
+transcribe(*, audio, config, model_path=None, language=None, **kwargs)
+```
+
+Executed service block after the common setup below:
+```python
+ai.run(&#x27;speech.synthesize&#x27;, text=&#x27;Hello world. A speech recognition test.&#x27;, output=OUT/&#x27;speech.wav&#x27;)
+result = ai.run(&#x27;speech.transcribe&#x27;, audio=OUT/&#x27;speech.wav&#x27;, model_path=str(prepare_model(&#x27;whisper-tiny&#x27;)), language=&#x27;en&#x27;)
+```
+
+### `document.read`
+Extract text from TXT/PDF/DOCX/XLSX
+
+Extra: `documents`. Required: `document`.
+
+```python
+document_read(*, document, config, **kwargs)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;document.read&#x27;, document=DATA/&#x27;note.txt&#x27;)
+```
+
+### `code.analyze`
+Non-executing Python AST and project review
+
+Extra: `core/system`. Required: `see signature`.
+
+```python
+code_analyze(*, path=None, code=None, config, **kwargs)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;code.analyze&#x27;, code=&#x27;import os\nos.system(command)\n&#x27;)
+```
+
+### `security.logs`
+Defensive authentication log analysis
+
+Extra: `core/system`. Required: `path`.
+
+```python
+security_logs(*, path, config, **kwargs)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;security.logs&#x27;, path=DATA/&#x27;auth.log&#x27;)
+```
+
+### `iot.analyze`
+Offline sensor time-series z-score anomaly flags
+
+Extra: `core/system`. Required: `data, column`.
+
+```python
+sensor_analyze(*, data, column, threshold=3.0, config, **kwargs)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;iot.analyze&#x27;, data=DATA/&#x27;sensors.csv&#x27;, column=&#x27;temperature&#x27;)
+```
+
+### `llm.chat`
+Opt-in Ollama text and supported vision chat
+
+Extra: `core/system`. Required: `prompt`.
+
+```python
+chat(*, prompt, config, system=None, image=None, **kwargs)
+```
+
+Executed service block after the common setup below:
+```python
+with model_server() as origin:
+    result = Client(Config(allow_network=True, ollama_url=origin, model=&#x27;reference-smollm&#x27;)).run(&#x27;llm.chat&#x27;, prompt=&#x27;What is the capital of France?&#x27;)
+```
+
+### `local.generate`
+Generate text with a local trained causal language model
+
+Extra: `local`. Required: `prompt`.
+
+```python
+generate(*, prompt, config, model_path=None, max_new_tokens=96)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai(&#x27;Explain Python briefly.&#x27;, task=&#x27;local.generate&#x27;, max_new_tokens=40)
+```
+
+### `nlp.classify`
+Classify supplied text by model likelihood of candidate labels
+
+Extra: `local`. Required: `text, labels`.
+
+```python
+classify(*, text, labels, config, model_path=None)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;nlp.classify&#x27;, text=&#x27;The service was excellent.&#x27;, labels=[&#x27;positive&#x27;,&#x27;negative&#x27;])
+```
+
+### `code.generate`
+Generate untrusted Python code suggestions with a local LLM
+
+Extra: `local`. Required: `prompt`.
+
+```python
+code_generate(*, prompt, config, model_path=None, max_new_tokens=160)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;code.generate&#x27;, prompt=&#x27;Write a Python function add(a,b).&#x27;, max_new_tokens=60)
+```
+
+### `code.repair`
+Suggest a code repair from supplied code and error
+
+Extra: `local`. Required: `code, error`.
+
+```python
+code_repair(*, code, error, config, model_path=None, max_new_tokens=160)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;code.repair&#x27;, code=&#x27;def add(a,b)\n return a+b&#x27;, error=&#x27;missing colon&#x27;, max_new_tokens=60)
+```
+
+### `code.test`
+Run trusted unittest files with explicit OS-execution consent
+
+Extra: `core/system`. Required: `path`.
+
+```python
+code_test(*, path, config, consent=False)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;code.test&#x27;, path=DATA/&#x27;trusted_tests&#x27;, consent=True)
+```
+
+### `document.summarize`
+Summarize extracted document text with a local trained LLM
+
+Extra: `local`. Required: `document`.
+
+```python
+summarize_document(*, document, config, model_path=None, max_new_tokens=128)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;document.summarize&#x27;, document=DATA/&#x27;note.txt&#x27;, max_new_tokens=50)
+```
+
+### `vision.detect`
+Detect COCO objects with pretrained TorchVision SSDlite
+
+Extra: `torchvision`. Required: `image`.
+
+```python
+detect(*, image, config, threshold=0.4)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;vision.detect&#x27;, image=PHOTO)
+```
+
+### `vision.classify`
+Classify images with pretrained MobileNet V3
+
+Extra: `torchvision`. Required: `image`.
+
+```python
+classify(*, image, config, top_k=5)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;vision.classify&#x27;, image=PHOTO, top_k=3)
+```
+
+### `vision.segment`
+Export a semantic class mask with pretrained LRASPP
+
+Extra: `torchvision`. Required: `image, output`.
+
+```python
+segment(*, image, config, output)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;vision.segment&#x27;, image=PHOTO, output=OUT/&#x27;mask.png&#x27;)
+```
+
+### `vision.ocr`
+Recognize printed text with installed Tesseract language models
+
+Extra: `core/system`. Required: `image`.
+
+```python
+ocr(*, image, config, language=&#x27;eng&#x27;, psm=6)
+```
+
+Executed service block after the common setup below:
+```python
+media_fixtures(DATA, PHOTO)
+result = ai.run(&#x27;vision.ocr&#x27;, image=DATA/&#x27;ocr.png&#x27;, language=&#x27;eng&#x27;)
+```
+
+### `video.track`
+Detect objects and associate temporary track IDs across video
+
+Extra: `torchvision`. Required: `video`.
+
+```python
+track(*, video, config, max_frames=30, threshold=0.4)
+```
+
+Executed service block after the common setup below:
+```python
+media_fixtures(DATA, PHOTO)
+result = ai.run(&#x27;video.track&#x27;, video=DATA/&#x27;clip.avi&#x27;, max_frames=3)
+```
+
+### `speech.recognize`
+Transcribe speech with local CTranslate2 Whisper weights
+
+Extra: `speech`. Required: `audio`.
+
+```python
+recognize(*, audio, config, language=None, model_path=None)
+```
+
+Executed service block after the common setup below:
+```python
+ai.run(&#x27;speech.synthesize&#x27;, text=&#x27;Hello world. A speech recognition test.&#x27;, output=OUT/&#x27;speech.wav&#x27;)
+result = ai.run(&#x27;speech.recognize&#x27;, audio=OUT/&#x27;speech.wav&#x27;, language=&#x27;en&#x27;)
+```
+
+### `speech.synthesize`
+Synthesize an audible WAV using external espeak-ng
+
+Extra: `core/system`. Required: `text, output`.
+
+```python
+synthesize(*, text, output, config, voice=&#x27;en-us&#x27;, speed=150)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;speech.synthesize&#x27;, text=&#x27;Hello world.&#x27;, output=OUT/&#x27;speech.wav&#x27;, voice=&#x27;en-us&#x27;)
+```
+
+### `deep.train`
+Train and evaluate a real multilayer PyTorch network
+
+Extra: `deep`. Required: `data, target, problem`.
+
+```python
+neural_report(*, data, target, problem, config, epochs=80, hidden=(32, 16), seed=42)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;deep.train&#x27;, data=DATA/&#x27;numeric.csv&#x27;, target=&#x27;target&#x27;, problem=&#x27;classification&#x27;, epochs=30)
+```
+
+### `data.forecast`
+Fit a linear time trend with chronological validation
+
+Extra: `ml`. Required: `data, column`.
+
+```python
+forecast(*, data, column, config, horizon=5)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;data.forecast&#x27;, data=DATA/&#x27;sensors.csv&#x27;, column=&#x27;temperature&#x27;, horizon=3)
+```
+
+### `data.recommend`
+Recommend unseen items using collaborative cosine similarity
+
+Extra: `ml`. Required: `data, user, user_column, item_column, rating_column`.
+
+```python
+recommend(*, data, user, user_column, item_column, rating_column, config, k=5)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;data.recommend&#x27;, data=DATA/&#x27;ratings.csv&#x27;, user=&#x27;u1&#x27;, user_column=&#x27;user&#x27;, item_column=&#x27;item&#x27;, rating_column=&#x27;rating&#x27;)
+```
+
+### `security.anomalies`
+Detect multivariate anomalies with IsolationForest
+
+Extra: `ml`. Required: `data, columns`.
+
+```python
+anomalies(*, data, columns, config, contamination=0.1)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;security.anomalies&#x27;, data=DATA/&#x27;sensors.csv&#x27;, columns=[&#x27;time&#x27;,&#x27;temperature&#x27;])
+```
+
+### `rag.index`
+Extract a document and persist multilingual semantic embeddings
+
+Extra: `vector`. Required: `document, store`.
+
+```python
+rag_index(*, document, store, config)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;rag.index&#x27;, document=DATA/&#x27;note.txt&#x27;, store=OUT/&#x27;knowledge.sqlite&#x27;)
+```
+
+### `rag.search.semantic`
+Search persisted semantic vectors with FAISS and source offsets
+
+Extra: `vector`. Required: `query, store`.
+
+```python
+rag_search(*, query, store, config, k=4)
+```
+
+Executed service block after the common setup below:
+```python
+ai.run(&#x27;rag.index&#x27;, document=DATA/&#x27;note.txt&#x27;, store=OUT/&#x27;knowledge.sqlite&#x27;)
+result = ai.run(&#x27;rag.search.semantic&#x27;, query=&#x27;measuring temperature&#x27;, store=OUT/&#x27;knowledge.sqlite&#x27;)
+```
+
+### `rag.answer`
+Generate a source-returning answer from semantic retrieval
+
+Extra: `vector`. Required: `question, store`.
+
+```python
+rag_answer(*, question, store, config, model_path=None, k=3, min_score=0.2)
+```
+
+Executed service block after the common setup below:
+```python
+ai.run(&#x27;rag.index&#x27;, document=DATA/&#x27;note.txt&#x27;, store=OUT/&#x27;knowledge.sqlite&#x27;)
+result = ai.run(&#x27;rag.answer&#x27;, question=&#x27;What measures heat?&#x27;, store=OUT/&#x27;knowledge.sqlite&#x27;, min_score=.1)
+```
+
+### `agents.llm`
+Use a local LLM to rank allowed tools and review actual results
+
+Extra: `local`. Required: `goal, inputs_by_task`.
+
+```python
+llm_agent(*, goal, inputs_by_task, config, model_path=None, max_steps=1)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;agents.llm&#x27;, goal=&#x27;Analyze text statistics.&#x27;, inputs_by_task={&#x27;text.analyze&#x27;:{&#x27;text&#x27;:&#x27;Python helps students.&#x27;}})
+```
+
+### `automation.tick`
+Run due persisted local jobs once when the caller ticks
+
+Extra: `core/system`. Required: `store`.
+
+```python
+tick(*, store, config, now=None)
+```
+
+Executed service block after the common setup below:
+```python
+scheduler = Scheduler(OUT/&#x27;jobs.sqlite&#x27;)
+scheduler.add(&#x27;one&#x27;,&#x27;text.analyze&#x27;,{&#x27;text&#x27;:&#x27;Hello&#x27;},run_at=0)
+scheduler.close()
+result = ai.run(&#x27;automation.tick&#x27;, store=OUT/&#x27;jobs.sqlite&#x27;)
+```
+
+### `iot.mqtt.publish`
+Publish an explicitly approved MQTT message and await broker ACK
+
+Extra: `iot`. Required: `host, topic, message`.
+
+```python
+mqtt_publish(*, host, topic, message, config, port=1883, consent=False)
+```
+
+Executed service block after the common setup below:
+```python
+with broker() as port:
+    result = Client(Config(allow_network=True)).run(&#x27;iot.mqtt.publish&#x27;, host=&#x27;127.0.0.1&#x27;, port=port, topic=&#x27;demo/readings&#x27;, message={&#x27;temperature&#x27;:24}, consent=True)
+```
+
+### `iot.mqtt.read`
+Read real MQTT messages from an explicitly configured broker
+
+Extra: `iot`. Required: `host, topic`.
+
+```python
+mqtt_read(*, host, topic, config, port=1883, max_messages=1, duration=3)
+```
+
+Executed service block after the common setup below:
+```python
+with broker() as port:
+    def publish():
+        import time
+        time.sleep(.5)
+        Client(Config(allow_network=True)).run(&#x27;iot.mqtt.publish&#x27;, host=&#x27;127.0.0.1&#x27;, port=port, topic=&#x27;demo/readings&#x27;, message=&#x27;24&#x27;, consent=True)
+    thread = threading.Thread(target=publish); thread.start()
+    result = Client(Config(allow_network=True)).run(&#x27;iot.mqtt.read&#x27;, host=&#x27;127.0.0.1&#x27;, port=port, topic=&#x27;demo/readings&#x27;, duration=4)
+    thread.join()
+```
+
+### `robotics.serial`
+Exchange bounded data on a caller-approved local serial port
+
+Extra: `iot`. Required: `port`.
+
+```python
+serial_exchange(*, port, config, baudrate=9600, read_bytes=128, command=None, consent=False)
+```
+
+Executed service block after the common setup below:
+```python
+import os, select
+master, slave = os.openpty()
+def device_side():
+    if select.select([master],[],[],4)[0]:
+        os.read(master,128); os.write(master,b&#x27;PONG&#x27;)
+thread=threading.Thread(target=device_side); thread.start()
+try:
+    result=Client(Config(timeout=2)).run(&#x27;robotics.serial&#x27;,port=os.ttyname(slave),command=&#x27;PING&#x27;,read_bytes=4,consent=True)
+    thread.join()
+finally:
+    os.close(master); os.close(slave)
+```
+
+### `image.generate`
+Experimental local Stable Diffusion integration
+
+Extra: `diffusion`. Required: `prompt, model_path, output`.
+
+```python
+image_generate(*, prompt, model_path, output, config, steps=20, seed=42, consent=False)
+```
+
+**Experimental / actual-weight inference not verified:** Diffusers Stable Diffusion adapter only; actual generation not tested.
+
+### `video.generate`
+Experimental local CogVideoX integration
+
+Extra: `diffusion`. Required: `prompt, model_path, output`.
+
+```python
+video_generate(*, prompt, model_path, output, config, frames=17, steps=20, seed=42, consent=False)
+```
+
+**Experimental / actual-weight inference not verified:** CogVideoX adapter only; actual generation not tested.
+
+### `arabic.process`
+Normalize, tokenize and optionally stem Arabic text
+
+Extra: `nlp`. Required: `text`.
+
+```python
+process(*, text, config, stem=True)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.ar(&#x27;يكتب الطلاب دروس اللغة العربية في المدارس&#x27;)
+```
+
+### `nlp.train`
+Train and evaluate a labeled Arabic/multilingual text classifier
+
+Extra: `ml`. Required: `data, text_column, target`.
+
+```python
+train_report(*, data, text_column, target, config, seed=42)
+```
+
+Executed service block after the common setup below:
+```python
+model = ai.text_train(data=DATA/&#x27;corpus.csv&#x27;, text_column=&#x27;text&#x27;, target=&#x27;label&#x27;)
+result = model.report
+print(model.predict([&#x27;خدمة ممتازة رائعة&#x27;]).to_dict())
+```
+
+### `nlp.topics`
+Discover exploratory corpus topics using LDA
+
+Extra: `ml`. Required: `data, text_column`.
+
+```python
+topics(*, data, text_column, config, n_topics=3, top_words=8)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;nlp.topics&#x27;, data=DATA/&#x27;corpus.csv&#x27;, text_column=&#x27;text&#x27;, n_topics=2)
+```
+
+### `nlp.similarity`
+Rank text passages by lexical character TF-IDF similarity
+
+Extra: `ml`. Required: `texts, query`.
+
+```python
+similarity(*, texts, query, config, k=5)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;nlp.similarity&#x27;, texts=[&#x27;تعلم بايثون&#x27;,&#x27;صيانة مضخة&#x27;], query=&#x27;بايثون&#x27;)
+```
+
+### `sales.forecast`
+Aggregate calendar months and forecast sales using temporal baselines
+
+Extra: `ml`. Required: `data`.
+
+```python
+sales_forecast(*, data, config, date_column=None, value_column=None, horizon=1)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.sales(DATA/&#x27;sales.csv&#x27;, horizon=1)
+```
+
+### `data.clean`
+Trim fields and remove exact duplicate CSV rows for review
+
+Extra: `core/system`. Required: `data`.
+
+```python
+clean(*, data, config)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;data.clean&#x27;, data=DATA/&#x27;appointments.csv&#x27;)
+```
+
+### `data.group`
+Aggregate operational records by an explicit grouping column
+
+Extra: `core/system`. Required: `data, group_column`.
+
+```python
+group_data(*, data, group_column, config, value_column=None)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;data.group&#x27;, data=DATA/&#x27;appointments.csv&#x27;, group_column=&#x27;department&#x27;, value_column=&#x27;waiting_minutes&#x27;)
+```
+
+### `privacy.redact`
+Mask email/phone patterns without pretending full anonymization
+
+Extra: `core/system`. Required: `text`.
+
+```python
+redact(*, text, config)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;privacy.redact&#x27;, text=&#x27;Contact person@example.org +967 700 123 456&#x27;)
+```
+
+### `finance.reconcile`
+Reconcile two keyed ledgers using exact decimal amounts
+
+Extra: `core/system`. Required: `left, right, key, amount_column`.
+
+```python
+reconcile(*, left, right, key, amount_column, config, tolerance=0.01)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;finance.reconcile&#x27;, left=DATA/&#x27;left.csv&#x27;, right=DATA/&#x27;right.csv&#x27;, key=&#x27;id&#x27;, amount_column=&#x27;amount&#x27;)
+```
+
+### `industry.sensors`
+Extract vibration/sensor statistics and explicitly sampled spectra
+
+Extra: `ml`. Required: `data, columns`.
+
+```python
+sensors(*, data, columns, config, sample_rate=None)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;industry.sensors&#x27;, data=DATA/&#x27;sensors.csv&#x27;, columns=[&#x27;temperature&#x27;], sample_rate=1)
+```
+
+### `industry.control`
+Screen measurements against separate baseline control limits
+
+Extra: `core/system`. Required: `data, column, baseline`.
+
+```python
+control(*, data, column, baseline, config, sigma=3.0)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;industry.control&#x27;, data=DATA/&#x27;sensors.csv&#x27;, baseline=DATA/&#x27;baseline.csv&#x27;, column=&#x27;temperature&#x27;)
+```
+
+### `industry.production`
+Compute production yield, rejects and optional hourly throughput
+
+Extra: `core/system`. Required: `data, total_column, good_column`.
+
+```python
+production(*, data, total_column, good_column, config, operating_hours=None)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;industry.production&#x27;, data=DATA/&#x27;production.csv&#x27;, total_column=&#x27;total&#x27;, good_column=&#x27;good&#x27;, operating_hours=3)
+```
+
+### `industry.maintenance`
+Evaluate a supervised maintenance-label classifier on historical data
+
+Extra: `ml`. Required: `data, target`.
+
+```python
+maintenance(*, data, target, config)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;industry.maintenance&#x27;, data=DATA/&#x27;numeric.csv&#x27;, target=&#x27;target&#x27;)
+```
+
+### `industry.defects`
+Locate aligned-reference image differences for quality screening
+
+Extra: `vision`. Required: `image, reference`.
+
+```python
+defects(*, image, reference, config, threshold=25, min_area=20, output=None)
+```
+
+Executed service block after the common setup below:
+```python
+media_fixtures(DATA, PHOTO)
+result = ai.inspect(DATA/&#x27;bad.png&#x27;, reference=DATA/&#x27;good.png&#x27;, output=OUT/&#x27;difference.png&#x27;)
+```
+
+### `database.profile`
+Read SQLite schema and row counts without modifying the database
+
+Extra: `core/system`. Required: `database`.
+
+```python
+database_profile(*, database, config)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;database.profile&#x27;, database=DATA/&#x27;factory.sqlite&#x27;)
+```
+
+### `code.tests.generate`
+Generate untrusted unittest suggestions with syntax diagnostics
+
+Extra: `local`. Required: `code`.
+
+```python
+tests_generate(*, code, config, model_path=None, max_new_tokens=160)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;code.tests.generate&#x27;, code=&#x27;def add(a,b):\n    return a+b\n&#x27;, max_new_tokens=80)
+```
+
+### `api.schema`
+Build the authenticated text API OpenAPI schema
+
+Extra: `api`. Required: `see signature`.
+
+```python
+api_schema(*, config)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;api.schema&#x27;)
+```
+
+### `onnx.predict`
+Run reviewed local ONNX tensors with the CPU runtime
+
+Extra: `onnx`. Required: `model_path, inputs`.
+
+```python
+onnx_predict(*, model_path, inputs, config)
+```
+
+Executed service block after the common setup below:
+```python
+create_onnx(DATA/&#x27;double.onnx&#x27;)
+result = ai.run(&#x27;onnx.predict&#x27;, model_path=DATA/&#x27;double.onnx&#x27;, inputs={&#x27;x&#x27;:[[2.],[3.]]})
+```
+
+### `tensorflow.predict`
+Run a reviewed local single-output Keras model
+
+Extra: `tensorflow`. Required: `model_path, inputs`.
+
+```python
+tensorflow_predict(*, model_path, inputs, config)
+```
+
+Executed service block after the common setup below:
+```python
+import tensorflow as tf
+model=tf.keras.Sequential([tf.keras.layers.Input(shape=(1,)),tf.keras.layers.Dense(1)])
+import numpy as np
+model.layers[0].set_weights([np.array([[2.]],dtype=&#x27;float32&#x27;),np.array([1.],dtype=&#x27;float32&#x27;)])
+model.save(DATA/&#x27;linear.keras&#x27;)
+result = ai.run(&#x27;tensorflow.predict&#x27;, model_path=DATA/&#x27;linear.keras&#x27;, inputs=[[2.]])
+```
+
+### `llm.compatible`
+Call an explicitly approved OpenAI-compatible optional inference endpoint
+
+Extra: `core/system`. Required: `prompt, endpoint, model`.
+
+```python
+compatible_chat(*, prompt, endpoint, model, config, api_key_env=None, max_tokens=80)
+```
+
+Executed service block after the common setup below:
+```python
+with model_server() as origin:
+    result = Client(Config(allow_network=True)).run(&#x27;llm.compatible&#x27;, prompt=&#x27;What is the capital of France?&#x27;, endpoint=origin+&#x27;/v1&#x27;, model=&#x27;reference-smollm&#x27;)
+```
+
+### `iot.modbus.read`
+Read bounded holding registers from an approved local gateway
+
+Extra: `industrial`. Required: `host, address, count`.
+
+```python
+modbus_read(*, host, address, count, config, port=502, device_id=1)
+```
+
+Executed service block after the common setup below:
+```python
+with modbus_server() as port:
+    result = Client(Config(allow_network=True)).run(&#x27;iot.modbus.read&#x27;, host=&#x27;127.0.0.1&#x27;, port=port, address=0, count=2)
+```
+
+### `document.insights`
+Extract text, keywords, dates and an extractive summary from a file
+
+Extra: `documents`. Required: `document`.
+
+```python
+document_insights(*, document, config)
+```
+
+Executed service block after the common setup below:
+```python
+result = AI(&#x27;حلل هذا الملف واستخرج أهم المعلومات&#x27;, file=DATA/&#x27;note.txt&#x27;)
+```
+
+### `document.search`
+Search document passages lexically with source references
+
+Extra: `documents`. Required: `document, query`.
+
+```python
+document_search(*, document, query, config, k=3)
+```
+
+Executed service block after the common setup below:
+```python
+result = ai.run(&#x27;document.search&#x27;, document=DATA/&#x27;note.txt&#x27;, query=&#x27;Python&#x27;)
+```
+
+### `ai.search`
+Solve a bounded unit-cost grid shortest path with A-star
+
+Extra: `core/system`. Required: `grid, start, goal`.
+
+```python
+search(*, grid, start, goal, config)
+```
+
+Executed service block after the common setup below:
+```python
+result = AI(&#x27;astar&#x27;, grid=[[0,0,0],[0,1,0]], start=[0,0], goal=[1,2])
+```
+
+</code></pre>

@@ -1,0 +1,7 @@
+# Set these on the server only; not automatically read from this example.
+ADMIN_PASSWORD=
+OPENROUTER_API_KEY=
+OPENROUTER_MODEL=
+PUBLIC_ORIGIN=
+DATABASE_PATH=
+SECURE_COOKIES=0

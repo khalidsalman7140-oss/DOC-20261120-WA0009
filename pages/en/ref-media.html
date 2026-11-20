@@ -1,0 +1,115 @@
+<h1>media.py</h1><pre><code># Copyright (c) 2026 Khalid Salman. SPDX-License-Identifier: Apache-2.0
+&quot;&quot;&quot;Local media analysis; no silent model downloads or image generation.&quot;&quot;&quot;
+from __future__ import annotations
+import wave
+from pathlib import Path
+from .core import Result, ValidationError, ConsentRequired, input_file, require, fingerprint
+
+
+def image_analyze(*, image, config, detect_faces=True, **kwargs):
+    cv2 = require(&#x27;cv2&#x27;, &#x27;vision&#x27;)
+    p = input_file(image, config)
+    import numpy as np
+    encoded = np.fromfile(str(p), dtype=np.uint8)
+    img = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
+    if img is None:
+        raise ValidationError(&#x27;Cannot decode this image&#x27;)
+    h, w = img.shape[:2]
+    if h*w &gt; 40_000_000:
+        raise ValidationError(&#x27;Decoded image exceeds 40 megapixels&#x27;)
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    faces = []
+    if detect_faces:
+        classifier = cv2.CascadeClassifier(cv2.data.haarcascades + &#x27;haarcascade_frontalface_default.xml&#x27;)
+        if classifier.empty():
+            raise ValidationError(&#x27;OpenCV face cascade unavailable&#x27;)
+        faces = [{&#x27;x&#x27;: int(x), &#x27;y&#x27;: int(y), &#x27;width&#x27;: int(fw), &#x27;height&#x27;: int(fh)} for x, y, fw, fh in classifier.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(30, 30))]
+    return Result(&#x27;image.analyze&#x27;, {&#x27;width&#x27;: w, &#x27;height&#x27;: h, &#x27;channels&#x27;: 3, &#x27;mean_rgb&#x27;: cv2.mean(img)[:3][::-1], &#x27;faces&#x27;: faces, &#x27;face_count&#x27;: len(faces)}, &#x27;opencv.HaarCascade&#x27;, [&#x27;Face detection only, not identity recognition or general object detection. Detections can be wrong.&#x27;], {&#x27;input_sha256&#x27;: fingerprint(p)})
+
+
+def video_motion(*, video, config, min_area=300, max_frames=None, **kwargs):
+    cv2 = require(&#x27;cv2&#x27;, &#x27;vision&#x27;)
+    p = input_file(video, config)
+    limit = config.max_video_frames if max_frames is None else int(max_frames)
+    if limit &lt;= 0 or limit &gt; config.max_video_frames or float(min_area) &lt;= 0:
+        raise ValidationError(&#x27;Invalid frame/area budget&#x27;)
+    cap = cv2.VideoCapture(str(p))
+    if not cap.isOpened():
+        raise ValidationError(&#x27;Video cannot be opened; check codec support&#x27;)
+    rows = []
+    previous = None
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    try:
+        while len(rows) &lt; limit:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            if frame.shape[0]*frame.shape[1] &gt; 40_000_000:
+                raise ValidationError(&#x27;Decoded frame too large&#x27;)
+            gray = cv2.GaussianBlur(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (5, 5), 0)
+            boxes = []
+            changed = 0.0
+            if previous is not None:
+                mask = cv2.threshold(cv2.absdiff(previous, gray), 25, 255, cv2.THRESH_BINARY)[1]
+                mask = cv2.dilate(mask, None, iterations=2)
+                changed = float(cv2.countNonZero(mask) / mask.size)
+                contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+                boxes = [dict(zip((&#x27;x&#x27;, &#x27;y&#x27;, &#x27;width&#x27;, &#x27;height&#x27;), map(int, cv2.boundingRect(c)))) for c in contours if cv2.contourArea(c) &gt;= float(min_area)]
+            i = len(rows)
+            rows.append({&#x27;frame&#x27;: i, &#x27;time_seconds&#x27;: i/fps if fps &gt; 0 else None, &#x27;changed_fraction&#x27;: changed, &#x27;boxes&#x27;: boxes})
+            previous = gray
+        if not rows:
+            raise ValidationError(&#x27;Video contains no readable frames&#x27;)
+        has_more = cap.read()[0] if len(rows) == limit else False
+    finally:
+        cap.release()
+    return Result(&#x27;video.motion&#x27;, {&#x27;fps&#x27;: fps, &#x27;processed_frames&#x27;: len(rows), &#x27;truncated&#x27;: bool(has_more), &#x27;rows&#x27;: rows}, &#x27;opencv.frame-difference&#x27;, [&#x27;Motion regions only, not action understanding, person identification or persistent tracking. Camera movement can trigger detections.&#x27;], {&#x27;input_sha256&#x27;: fingerprint(p)})
+
+
+def audio_info(*, audio, config, **kwargs):
+    p = input_file(audio, config)
+    try:
+        with wave.open(str(p), &#x27;rb&#x27;) as wav:
+            rate, count = wav.getframerate(), wav.getnframes()
+            data = {&#x27;channels&#x27;: wav.getnchannels(), &#x27;sample_rate&#x27;: rate, &#x27;sample_width_bytes&#x27;: wav.getsampwidth(), &#x27;frames&#x27;: count, &#x27;duration_seconds&#x27;: count/rate, &#x27;compression&#x27;: wav.getcomptype()}
+    except (wave.Error, EOFError) as exc:
+        raise ValidationError(&#x27;audio.info accepts PCM WAV, not arbitrary audio codecs&#x27;) from exc
+    return Result(&#x27;audio.info&#x27;, data, &#x27;stdlib.wave&#x27;, provenance={&#x27;input_sha256&#x27;: fingerprint(p)})
+
+
+def transcribe(*, audio, config, model_path=None, language=None, **kwargs):
+    fw = require(&#x27;faster_whisper&#x27;, &#x27;speech&#x27;)
+    p = input_file(audio, config)
+    model = model_path or config.model
+    if not model:
+        raise ValidationError(&#x27;Provide model_path= to a local CTranslate2 Whisper directory&#x27;)
+    if not Path(model).is_dir() and not config.allow_model_download:
+        raise ConsentRequired(&#x27;Model downloads disabled. Supply a local model directory or explicitly set allow_model_download=True after license review.&#x27;)
+    engine = fw.WhisperModel(str(model), device=&#x27;cpu&#x27;, compute_type=&#x27;int8&#x27;, local_files_only=not config.allow_model_download)
+    segments, info = engine.transcribe(str(p), language=language)
+    rows = [{&#x27;start&#x27;: s.start, &#x27;end&#x27;: s.end, &#x27;text&#x27;: s.text} for s in segments]
+    return Result(&#x27;speech.transcribe&#x27;, {&#x27;language&#x27;: info.language, &#x27;text&#x27;: &#x27;&#x27;.join(r[&#x27;text&#x27;] for r in rows).strip(), &#x27;rows&#x27;: rows}, &#x27;faster-whisper.cpu-int8&#x27;, provenance={&#x27;input_sha256&#x27;: fingerprint(p), &#x27;model&#x27;: str(model)})
+
+
+def objects_detect(*, image, model_path, config, **kwargs):
+    &quot;&quot;&quot;User-provided local Transformers model; remote custom code is always disabled.&quot;&quot;&quot;
+    transformers = require(&#x27;transformers&#x27;, &#x27;objects&#x27;)
+    input_file(image, config)
+    if not Path(model_path).is_dir():
+        raise ValidationError(&#x27;Provide a reviewed local Transformers object-detection model directory. Automatic downloads are not implemented for this adapter.&#x27;)
+    processor = transformers.AutoImageProcessor.from_pretrained(str(model_path), local_files_only=True, trust_remote_code=False)
+    model = transformers.AutoModelForObjectDetection.from_pretrained(str(model_path), local_files_only=True, trust_remote_code=False, use_safetensors=True)
+    torch = require(&#x27;torch&#x27;, &#x27;objects&#x27;)
+    PIL = require(&#x27;PIL.Image&#x27;, &#x27;objects&#x27;)
+    with PIL.open(image) as im:
+        if im.width*im.height &gt; 40_000_000:
+            raise ValidationError(&#x27;Image exceeds pixel budget&#x27;)
+        im = im.convert(&#x27;RGB&#x27;)
+        inputs = processor(images=im, return_tensors=&#x27;pt&#x27;)
+        model.eval()
+        with torch.no_grad():
+            outputs = model(**inputs)
+        processed = processor.post_process_object_detection(outputs, threshold=0.5, target_sizes=torch.tensor([[im.height, im.width]]))[0]
+    rows = [{&#x27;label&#x27;: model.config.id2label.get(int(l), str(int(l))), &#x27;score&#x27;: float(s), &#x27;box_xyxy&#x27;: b.tolist()} for l, s, b in zip(processed[&#x27;labels&#x27;], processed[&#x27;scores&#x27;], processed[&#x27;boxes&#x27;])]
+    return Result(&#x27;image.objects&#x27;, {&#x27;rows&#x27;: rows}, &#x27;transformers.local-object-detection&#x27;, [&#x27;Model license and accuracy depend on your chosen weights.&#x27;], {&#x27;model_path&#x27;: str(model_path)})
+</code></pre>

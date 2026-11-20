@@ -1,0 +1,37 @@
+<h1>speech.py</h1><pre><code># Copyright (c) 2026 Khalid Salman. SPDX-License-Identifier: Apache-2.0
+&quot;&quot;&quot;Local Whisper recognition and explicit system-executable speech synthesis.&quot;&quot;&quot;
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+from .core import Result, ValidationError, MissingDependency
+from .models import prepare
+
+
+def recognize(*,audio,config,language=None,model_path=None):
+    from .media import transcribe
+    path=model_path or prepare(&#x27;whisper-tiny&#x27;,config=config)
+    result=transcribe(audio=audio,config=config,model_path=str(path),language=language)
+    result.task=&#x27;speech.recognize&#x27;;result.provenance[&#x27;actual_weight_inference&#x27;]=True
+    return result
+
+
+def synthesize(*,text,output,config,voice=&#x27;en-us&#x27;,speed=150):
+    if not isinstance(text,str) or not text.strip() or len(text)&gt;10000:raise ValidationError(&#x27;Speech text must be 1..10000 characters&#x27;)
+    if not re.fullmatch(r&#x27;[A-Za-z0-9_+\-]+&#x27;,voice) or type(speed)is not int or not 80&lt;=speed&lt;=350:raise ValidationError(&#x27;Invalid voice/speed&#x27;)
+    exe=shutil.which(&#x27;espeak-ng&#x27;) or shutil.which(&#x27;espeak&#x27;)
+    if not exe:raise MissingDependency(&#x27;Install optional espeak-ng executable yourself. It is an external GPL program, not bundled or relicensing this project.&#x27;)
+    path=Path(output)
+    if path.suffix.lower()!=&#x27;.wav&#x27;:raise ValidationError(&#x27;TTS output must be a new WAV file&#x27;)
+    if path.exists():raise FileExistsError(path)
+    with tempfile.TemporaryDirectory() as tmp:
+        wav=Path(tmp)/&#x27;speech.wav&#x27;
+        proc=subprocess.run([exe,&#x27;-v&#x27;,voice,&#x27;-s&#x27;,str(speed),&#x27;-w&#x27;,str(wav),&#x27;--stdin&#x27;],input=text,capture_output=True,text=True,timeout=config.timeout,shell=False)
+        if proc.returncode or not wav.is_file():raise ValidationError(&#x27;Speech synthesis failed: &#x27;+proc.stderr[-1000:])
+        path.parent.mkdir(parents=True,exist_ok=True)
+        with path.open(&#x27;xb&#x27;) as out,wav.open(&#x27;rb&#x27;) as source:shutil.copyfileobj(source,out)
+    from .media import audio_info
+    details=audio_info(audio=path,config=config).data
+    return Result(&#x27;speech.synthesize&#x27;,{&#x27;audio_path&#x27;:str(path),&#x27;voice&#x27;:voice,**details},&#x27;espeak-ng.system&#x27;,[&#x27;Classical speech synthesis, not neural natural-voice cloning. Voice availability/languages depend on installed executable. External executable license remains independent.&#x27;])
+</code></pre>

@@ -1,0 +1,18 @@
+<h1>industrial_io.py</h1><pre><code># Copyright (c) 2026 Khalid Salman. SPDX-License-Identifier: Apache-2.0
+&quot;&quot;&quot;Bounded read-only local Modbus TCP. No discovery, writes or actuation.&quot;&quot;&quot;
+from .core import Result,ValidationError,ConsentRequired,require
+
+def modbus_read(*,host,address,count,config,port=502,device_id=1):
+    if not config.allow_network:raise ConsentRequired(&#x27;Modbus read requires explicit allow_network=True&#x27;)
+    if host not in (&#x27;127.0.0.1&#x27;,&#x27;localhost&#x27;,&#x27;::1&#x27;):raise ConsentRequired(&#x27;This adapter only supports loopback testing/local gateways; remote plaintext Modbus is deliberately disabled&#x27;)
+    if type(address)is not int or type(count)is not int or not 0&lt;=address&lt;=65535 or not 1&lt;=count&lt;=125 or address+count&gt;65536 or type(port)is not int or not 1&lt;=port&lt;=65535 or type(device_id)is not int or not 0&lt;=device_id&lt;=247:raise ValidationError(&#x27;Invalid Modbus address/count/port/device ID&#x27;)
+    cls=require(&#x27;pymodbus.client&#x27;,&#x27;industrial&#x27;).ModbusTcpClient
+    client=cls(host,port=port,timeout=min(config.timeout,10),retries=0)
+    try:
+        if not client.connect():raise ValidationError(&#x27;Cannot connect to explicitly chosen Modbus endpoint&#x27;)
+        reply=client.read_holding_registers(address,count=count,device_id=device_id)
+        if reply.isError():raise ValidationError(&#x27;Modbus endpoint returned an error&#x27;)
+        values=list(reply.registers)
+    finally:client.close()
+    return Result(&#x27;iot.modbus.read&#x27;,{&#x27;address&#x27;:address,&#x27;device_id&#x27;:device_id,&#x27;registers&#x27;:values,&#x27;rows&#x27;:[{&#x27;address&#x27;:address+i,&#x27;raw_uint16&#x27;:v} for i,v in enumerate(values)]},&#x27;pymodbus.tcp-read-only&#x27;,[&#x27;Raw 16-bit registers; scaling, signedness, byte order and engineering units are device-specific. Local server verification is not physical PLC validation.&#x27;])
+</code></pre>

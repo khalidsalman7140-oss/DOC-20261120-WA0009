@@ -1,0 +1,45 @@
+<h1>generative.py</h1><pre><code># Copyright (c) 2026 Khalid Salman. SPDX-License-Identifier: Apache-2.0
+&quot;&quot;&quot;Experimental diffusion adapters. Actual-weight inference NOT verified in 0.2.0.
+
+The release report must not count validation-only tests as image/video inference.
+Large local models are user-supplied; no downloads or cloud service are hidden.
+&quot;&quot;&quot;
+from pathlib import Path
+from .core import Result, ConsentRequired, ValidationError, require
+
+
+def _validate(model_path,output,extension,consent):
+    if consent is not True:raise ConsentRequired(&#x27;Experimental local diffusion can require many GB of RAM/VRAM and long CPU time. Review weights/license/hardware; explicitly pass consent=True.&#x27;)
+    root=Path(model_path);path=Path(output)
+    if not root.is_dir():raise ValidationError(&#x27;Provide a reviewed local diffusion model directory; no automatic download&#x27;)
+    if path.exists():raise FileExistsError(path)
+    if path.suffix.lower()!=extension:raise ValidationError(&#x27;Output extension must be &#x27;+extension)
+    return root,path
+
+
+def image_generate(*,prompt,model_path,output,config,steps=20,seed=42,consent=False):
+    root,path=_validate(model_path,output,&#x27;.png&#x27;,consent)
+    if not isinstance(prompt,str) or not prompt.strip() or len(prompt)&gt;4000 or type(steps)is not int or not 1&lt;=steps&lt;=100:raise ValidationError(&#x27;Bounded nonempty prompt and steps 1..100 required&#x27;)
+    df=require(&#x27;diffusers&#x27;,&#x27;diffusion&#x27;);torch=require(&#x27;torch&#x27;,&#x27;diffusion&#x27;)
+    pipe=df.StableDiffusionPipeline.from_pretrained(str(root),local_files_only=True,use_safetensors=True,torch_dtype=torch.float32)
+    pipe=pipe.to(&#x27;cpu&#x27;);pipe.enable_attention_slicing()
+    result=pipe(prompt=prompt,num_inference_steps=steps,height=256,width=256,generator=torch.Generator(&#x27;cpu&#x27;).manual_seed(seed))
+    path.parent.mkdir(parents=True,exist_ok=True)
+    with path.open(&#x27;xb&#x27;) as stream:result.images[0].save(stream,format=&#x27;PNG&#x27;)
+    return Result(&#x27;image.generate&#x27;,{&#x27;image_path&#x27;:str(path),&#x27;seed&#x27;:seed,&#x27;steps&#x27;:steps},&#x27;diffusers.StableDiffusionPipeline&#x27;,[&#x27;Experimental adapter: not actual-weight tested in release verification. Review model and safety checker outputs. Not all diffusion architectures are supported.&#x27;])
+
+
+def video_generate(*,prompt,model_path,output,config,frames=17,steps=20,seed=42,consent=False):
+    root,path=_validate(model_path,output,&#x27;.mp4&#x27;,consent)
+    if not isinstance(prompt,str) or not prompt.strip() or type(frames)is not int or frames not in (9,17,25,33,49) or type(steps)is not int or not 1&lt;=steps&lt;=100:raise ValidationError(&#x27;Nonempty prompt, supported CogVideoX frame count and bounded steps required&#x27;)
+    df=require(&#x27;diffusers&#x27;,&#x27;diffusion&#x27;);torch=require(&#x27;torch&#x27;,&#x27;diffusion&#x27;)
+    pipe=df.CogVideoXPipeline.from_pretrained(str(root),local_files_only=True,use_safetensors=True,torch_dtype=torch.float32).to(&#x27;cpu&#x27;)
+    video=pipe(prompt=prompt,num_frames=frames,num_inference_steps=steps,generator=torch.Generator(&#x27;cpu&#x27;).manual_seed(seed)).frames[0]
+    utils=require(&#x27;diffusers.utils&#x27;,&#x27;diffusion&#x27;);path.parent.mkdir(parents=True,exist_ok=True)
+    # Export to a temporary sibling and claim final path exclusively.
+    import tempfile,shutil
+    with tempfile.TemporaryDirectory() as temp:
+        staged=Path(temp)/&#x27;output.mp4&#x27;;utils.export_to_video(video,str(staged),fps=8)
+        with path.open(&#x27;xb&#x27;) as out,staged.open(&#x27;rb&#x27;) as src:shutil.copyfileobj(src,out)
+    return Result(&#x27;video.generate&#x27;,{&#x27;video_path&#x27;:str(path),&#x27;frames&#x27;:len(video),&#x27;seed&#x27;:seed},&#x27;diffusers.CogVideoXPipeline&#x27;,[&#x27;Experimental adapter: no actual-weight video generation was run in release verification. Large RAM/VRAM requirement; no production guarantee.&#x27;])
+</code></pre>

@@ -1,0 +1,46 @@
+<h1>shortcut.py</h1><pre><code># Copyright (c) 2026 Khalid Salman. SPDX-License-Identifier: Apache-2.0
+&quot;&quot;&quot;One-call model gateway; convenience does not create RAM, GPU, or model support.&quot;&quot;&quot;
+from dataclasses import replace
+from pathlib import Path
+from .core import Config,ValidationError
+
+class Model:
+    &quot;&quot;&quot;A reusable callable local model or a caller-approved inference endpoint.
+
+    Local backend supports reviewed Transformers causal-LM directories and the
+    curated SmolLM2 model. Arbitrary remote model names are passed to your server,
+    which must already support/load them and satisfy its own hardware/license needs.
+    &quot;&quot;&quot;
+    def __init__(self,name=&#x27;smollm2-135m&#x27;,*,backend=&#x27;auto&#x27;,endpoint=None,config=None,api_key_env=None,device=&#x27;auto&#x27;):
+        if not isinstance(name,str) or not name:raise ValidationError(&#x27;Nonempty model name/local directory required&#x27;)
+        if backend not in (&#x27;auto&#x27;,&#x27;local&#x27;,&#x27;ollama&#x27;,&#x27;compatible&#x27;):raise ValidationError(&#x27;backend must be auto/local/ollama/compatible&#x27;)
+        if device not in (&#x27;auto&#x27;,&#x27;cpu&#x27;,&#x27;cuda&#x27;):raise ValidationError(&#x27;device must be auto/cpu/cuda&#x27;)
+        self.device=device
+        self.name=name;self.endpoint=endpoint;self.config=config or Config();self.api_key_env=api_key_env;self.engine=None
+        self.backend=(&#x27;compatible&#x27; if endpoint else &#x27;local&#x27;) if backend==&#x27;auto&#x27; else backend
+        if self.backend==&#x27;local&#x27; and name not in (&#x27;smollm2-135m&#x27;,&#x27;HuggingFaceTB/SmolLM2-135M-Instruct&#x27;) and not Path(name).is_dir():
+            raise ValidationError(&#x27;Local gateway accepts the curated model or a reviewed local causal-LM directory. For larger models use an appropriate endpoint/backend; arbitrary architectures/downloads are not implied.&#x27;)
+        if self.backend==&#x27;compatible&#x27; and not endpoint:raise ValidationError(&#x27;Compatible backend requires an explicit endpoint, e.g. your server /v1 origin&#x27;)
+    def __call__(self,prompt,*,max_new_tokens=96):
+        if self.backend==&#x27;local&#x27;:
+            from .language import LocalLanguageModel
+            if self.engine is None:
+                path=None if self.name in (&#x27;smollm2-135m&#x27;,&#x27;HuggingFaceTB/SmolLM2-135M-Instruct&#x27;) else self.name
+                self.engine=LocalLanguageModel(config=self.config,model_path=path,device=self.device)
+            return self.engine.generate(prompt,max_new_tokens=max_new_tokens)
+        if self.backend==&#x27;ollama&#x27;:
+            from .providers import chat
+            config=replace(self.config,model=self.name,ollama_url=self.endpoint or self.config.ollama_url)
+            return chat(prompt=prompt,config=config)
+        from .engines import compatible_chat
+        return compatible_chat(prompt=prompt,endpoint=self.endpoint,model=self.name,config=self.config,api_key_env=self.api_key_env,max_tokens=max_new_tokens)
+    def close(self):
+        if self.engine is not None:self.engine.close();self.engine=None
+    def __enter__(self):return self
+    def __exit__(self,*args):self.close()
+
+
+def model_call(prompt,*,model=&#x27;smollm2-135m&#x27;,backend=&#x27;auto&#x27;,endpoint=None,config=None,api_key_env=None,max_new_tokens=96,device=&#x27;auto&#x27;):
+    with Model(model,backend=backend,endpoint=endpoint,config=config,api_key_env=api_key_env,device=device) as loaded:
+        return loaded(prompt,max_new_tokens=max_new_tokens)
+</code></pre>

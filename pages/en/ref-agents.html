@@ -1,0 +1,117 @@
+<h1>agents.py</h1><pre><code># Copyright (c) 2026 Khalid Salman. SPDX-License-Identifier: Apache-2.0
+&quot;&quot;&quot;Bounded cooperative tool agents: planner, specialists, schema reviewer.
+
+This is a deterministic DAG executor, not an autonomous general intelligence.
+References are structured Ref objects, not evaluated strings or generated code.
+&quot;&quot;&quot;
+from __future__ import annotations
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from .core import Result, ValidationError, ConsentRequired
+
+
+@dataclass(frozen=True)
+class Ref:
+    step: str
+    key: str  # dot-separated Result.data dictionary keys; never attribute evaluation
+
+
+@dataclass
+class Step:
+    id: str
+    task: str
+    inputs: dict = field(default_factory=dict)
+    depends_on: tuple[str, ...] = ()
+    agent: str = &#x27;specialist&#x27;
+
+
+def references(value):
+    if isinstance(value, Ref):
+        return {value.step}
+    if isinstance(value, dict):
+        return set().union(*(references(v) for v in value.values())) if value else set()
+    if isinstance(value, (list, tuple)):
+        return set().union(*(references(v) for v in value)) if value else set()
+    return set()
+
+
+def resolve(value, results):
+    if isinstance(value, Ref):
+        if value.step not in results:
+            raise ValidationError(f&#x27;Unresolved step reference: {value.step}&#x27;)
+        data = results[value.step].data
+        for part in value.key.split(&#x27;.&#x27;):
+            if not isinstance(data, dict) or part not in data:
+                raise ValidationError(f&#x27;Invalid result reference {value.step}.{value.key}&#x27;)
+            data = data[part]
+        return data
+    if isinstance(value, dict):
+        return {k: resolve(v, results) for k, v in value.items()}
+    if isinstance(value, list):
+        return [resolve(v, results) for v in value]
+    if isinstance(value, tuple):
+        return tuple(resolve(v, results) for v in value)
+    return value
+
+
+class AgentTeam:
+    DEFAULT_ALLOWED = frozenset({&#x27;text.analyze&#x27;, &#x27;data.profile&#x27;, &#x27;ml.train&#x27;, &#x27;image.analyze&#x27;, &#x27;video.motion&#x27;, &#x27;audio.info&#x27;, &#x27;document.read&#x27;, &#x27;code.analyze&#x27;, &#x27;security.logs&#x27;, &#x27;iot.analyze&#x27;})
+
+    def __init__(self, client=None, *, allowed_tasks=None, workers=1):
+        from .client import Client
+        self.client = client or Client()
+        self.allowed = frozenset(allowed_tasks) if allowed_tasks is not None else self.DEFAULT_ALLOWED
+        if not isinstance(workers, int) or not 1 &lt;= workers &lt;= 4:
+            raise ValidationError(&#x27;workers must be 1..4&#x27;)
+        self.workers = workers
+
+    def plan(self, steps):
+        if not steps or len(steps) &gt; self.client.config.max_agent_steps:
+            raise ValidationError(&#x27;Workflow is empty or exceeds step budget&#x27;)
+        ids = [s.id for s in steps]
+        if len(set(ids)) != len(ids) or any(not isinstance(i, str) or not i for i in ids):
+            raise ValidationError(&#x27;Step IDs must be unique nonempty strings&#x27;)
+        dependencies = {}
+        for s in steps:
+            if s.task not in self.allowed:
+                raise ConsentRequired(f&#x27;Tool {s.task} is not allowlisted for this team&#x27;)
+            self.client.registry.get(s.task)
+            deps = set(s.depends_on) | references(s.inputs)
+            if not deps &lt;= set(ids) or s.id in deps:
+                raise ValidationError(f&#x27;Invalid dependencies for {s.id}&#x27;)
+            dependencies[s.id] = deps
+        levels, done = [], set()
+        while len(done) &lt; len(steps):
+            ready = [s.id for s in steps if s.id not in done and dependencies[s.id] &lt;= done]
+            if not ready:
+                raise ValidationError(&#x27;Workflow dependency cycle detected&#x27;)
+            levels.append(ready)
+            done.update(ready)
+        return levels
+
+    def run(self, steps):
+        levels = self.plan(steps)  # Validate the full graph before executing any tool.
+        by_id = {s.id: s for s in steps}
+        results, trace = {}, [{&#x27;agent&#x27;: &#x27;planner&#x27;, &#x27;event&#x27;: &#x27;validated&#x27;, &#x27;levels&#x27;: levels}]
+        def execute(step):
+            return self.client.run(step.task, **resolve(step.inputs, results))
+        for level in levels:
+            with ThreadPoolExecutor(max_workers=self.workers) as pool:
+                futures = {sid: pool.submit(execute, by_id[sid]) for sid in level}
+                completed = {sid: future.result() for sid, future in futures.items()}
+            # Results are only shared after the whole dependency level completes.
+            for sid in level:
+                result = completed[sid]
+                if not isinstance(result.data, dict) or result.task != by_id[sid].task:
+                    raise ValidationError(f&#x27;Reviewer rejected result schema/task for {sid}&#x27;)
+                import json
+                try:
+                    json.dumps(result.to_dict(), allow_nan=False)
+                except (TypeError, ValueError) as exc:
+                    raise ValidationError(f&#x27;Reviewer rejected non-serializable data for {sid}&#x27;) from exc
+                # Serialization checked; no claim of semantic truth.
+                results[sid] = result
+                trace.append({&#x27;agent&#x27;: by_id[sid].agent, &#x27;step&#x27;: sid, &#x27;task&#x27;: result.task, &#x27;event&#x27;: &#x27;completed&#x27;})
+                trace.append({&#x27;agent&#x27;: &#x27;schema-reviewer&#x27;, &#x27;step&#x27;: sid, &#x27;event&#x27;: &#x27;schema-accepted&#x27;})
+        return Result(&#x27;agents.workflow&#x27;, {&#x27;results&#x27;: {sid: r.to_dict() for sid, r in results.items()}, &#x27;trace&#x27;: trace, &#x27;levels&#x27;: levels}, &#x27;bounded-dag-agents&#x27;, [&#x27;Deterministic specialist orchestration and schema validation, not independent LLM deliberation or factual verification. Tool execution has no OS sandbox; do not load untrusted plugins.&#x27;])
+</code></pre>

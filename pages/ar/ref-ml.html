@@ -1,0 +1,117 @@
+<h1>ml.py</h1><pre><code># Copyright (c) 2026 Khalid Salman. SPDX-License-Identifier: Apache-2.0
+&quot;&quot;&quot;Leakage-aware tabular training with explicit target and problem type.&quot;&quot;&quot;
+from __future__ import annotations
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from .core import Result, ValidationError, ConsentRequired, require, fingerprint, atomic_write
+from .local import read_csv, finite_number
+
+
+@dataclass
+class TrainedModel:
+    pipeline: object
+    features: list[str]
+    target: str
+    problem: str
+    report: Result
+
+    def predict(self, rows):
+        pd = require(&#x27;pandas&#x27;, &#x27;ml&#x27;)
+        if not isinstance(rows, list) or not rows or any(not isinstance(r, dict) or set(r) != set(self.features) for r in rows):
+            raise ValidationError(f&#x27;Every prediction row must have exactly: {self.features}&#x27;)
+        frame = pd.DataFrame(rows, columns=self.features).replace(&#x27;&#x27;, float(&#x27;nan&#x27;))
+        # Repeat training coercions before the ColumnTransformer.
+        for col in self.pipeline.alfarouq_numeric_columns:
+            frame[col] = pd.to_numeric(frame[col], errors=&#x27;raise&#x27;)
+        values = self.pipeline.predict(frame).tolist()
+        return Result(&#x27;ml.predict&#x27;, {&#x27;rows&#x27;: [{&#x27;prediction&#x27;: v} for v in values]}, &#x27;scikit-learn&#x27;, provenance={&#x27;problem&#x27;: self.problem, &#x27;target&#x27;: self.target})
+
+    def save(self, path, *, consent=False):
+        if not consent:
+            raise ConsentRequired(&#x27;Persist with skops only after consent=True; keep dependency versions and never trust unknown artifacts.&#x27;)
+        skops = require(&#x27;skops.io&#x27;, &#x27;persistence&#x27;)
+        path = Path(path)
+        if path.exists():
+            raise FileExistsError(path)
+        # Reserve output exclusively. Remove only our own incomplete file on error.
+        with path.open(&#x27;xb&#x27;) as stream:
+            try:
+                skops.dump({&#x27;pipeline&#x27;: self.pipeline, &#x27;features&#x27;: self.features, &#x27;target&#x27;: self.target, &#x27;problem&#x27;: self.problem}, stream)
+            except Exception:
+                path.unlink(missing_ok=True)
+                raise
+        return path
+
+
+def train(*, data, target, problem, config, test_size=0.25, seed=42, **kwargs):
+    if problem not in (&#x27;classification&#x27;, &#x27;regression&#x27;):
+        raise ValidationError(&#x27;problem must explicitly be classification or regression&#x27;)
+    if not 0.1 &lt;= float(test_size) &lt;= 0.5:
+        raise ValidationError(&#x27;test_size must be between 0.1 and 0.5&#x27;)
+    pd = require(&#x27;pandas&#x27;, &#x27;ml&#x27;)
+    require(&#x27;sklearn&#x27;, &#x27;ml&#x27;)
+    from sklearn.compose import ColumnTransformer
+    from sklearn.pipeline import Pipeline
+    from sklearn.impute import SimpleImputer
+    from sklearn.preprocessing import OneHotEncoder, StandardScaler
+    from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
+    from sklearn.model_selection import train_test_split
+    from sklearn.metrics import accuracy_score, f1_score, mean_absolute_error, r2_score
+    p, rows = read_csv(data, config)
+    if target not in rows[0] or len(rows[0]) &lt; 2:
+        raise ValidationError(&#x27;target must exist and at least one feature is required&#x27;)
+    if len(rows) &lt; 12:
+        raise ValidationError(&#x27;Need at least 12 rows for a meaningful train/test workflow&#x27;)
+    if any(not row[target].strip() for row in rows):
+        raise ValidationError(&#x27;Target contains missing labels&#x27;)
+    frame = pd.DataFrame(rows)
+    X = frame.drop(columns=[target]).replace(&#x27;&#x27;, float(&#x27;nan&#x27;))
+    y = frame[target]
+    if problem == &#x27;regression&#x27;:
+        try:
+            y = pd.to_numeric(y, errors=&#x27;raise&#x27;)
+        except ValueError as exc:
+            raise ValidationError(&#x27;Regression target must be numeric&#x27;) from exc
+        if any(finite_number(v) is None for v in y):
+            raise ValidationError(&#x27;Regression target must be finite&#x27;)
+    else:
+        counts = y.value_counts()
+        if len(counts) &lt; 2 or counts.min() &lt; 2:
+            raise ValidationError(&#x27;Classification requires &gt;=2 classes and &gt;=2 rows per class&#x27;)
+    try:
+        X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=float(test_size), random_state=int(seed), stratify=y if problem == &#x27;classification&#x27; else None)
+    except ValueError as exc:
+        raise ValidationError(f&#x27;Cannot create a valid split: {exc}&#x27;) from exc
+    # Infer feature types on the TRAIN split only, never on held-out data.
+    numeric = []
+    for col in X.columns:
+        vals = X_train[col].dropna().tolist()
+        if vals and all(finite_number(v) is not None for v in vals):
+            numeric.append(col)
+            try:
+                X_train[col] = pd.to_numeric(X_train[col], errors=&#x27;raise&#x27;)
+                X_test[col] = pd.to_numeric(X_test[col], errors=&#x27;raise&#x27;)
+            except ValueError as exc:
+                raise ValidationError(f&#x27;Non-numeric held-out value in numeric training feature {col}&#x27;) from exc
+    categorical = [c for c in X.columns if c not in numeric]
+    steps = []
+    if numeric:
+        steps.append((&#x27;numbers&#x27;, Pipeline([(&#x27;impute&#x27;, SimpleImputer(strategy=&#x27;median&#x27;)), (&#x27;scale&#x27;, StandardScaler())]), numeric))
+    if categorical:
+        steps.append((&#x27;categories&#x27;, Pipeline([(&#x27;impute&#x27;, SimpleImputer(strategy=&#x27;most_frequent&#x27;)), (&#x27;encode&#x27;, OneHotEncoder(handle_unknown=&#x27;ignore&#x27;))]), categorical))
+    estimator = (RandomForestClassifier if problem == &#x27;classification&#x27; else RandomForestRegressor)(n_estimators=60, random_state=int(seed), n_jobs=1)
+    pipe = Pipeline([(&#x27;preprocess&#x27;, ColumnTransformer(steps)), (&#x27;estimator&#x27;, estimator)])
+    pipe.alfarouq_numeric_columns = numeric
+    pipe.fit(X_train, y_train)
+    pred = pipe.predict(X_test)
+    metrics = {&#x27;accuracy&#x27;: accuracy_score(y_test, pred), &#x27;f1_weighted&#x27;: f1_score(y_test, pred, average=&#x27;weighted&#x27;, zero_division=0)} if problem == &#x27;classification&#x27; else {&#x27;mae&#x27;: mean_absolute_error(y_test, pred), &#x27;r2&#x27;: r2_score(y_test, pred)}
+    import sklearn
+    report = Result(&#x27;ml.train&#x27;, {&#x27;problem&#x27;: problem, &#x27;target&#x27;: target, &#x27;features&#x27;: list(X.columns), &#x27;numeric_features&#x27;: numeric, &#x27;train_rows&#x27;: len(X_train), &#x27;test_rows&#x27;: len(X_test), &#x27;seed&#x27;: int(seed), &#x27;metrics&#x27;: metrics, &#x27;rows&#x27;: [{&#x27;actual&#x27;: a, &#x27;prediction&#x27;: b} for a, b in zip(y_test.tolist(), pred.tolist())]}, &#x27;scikit-learn.RandomForest&#x27;, [&#x27;Held-out split, not cross-validation. Not suitable evidence for time-series, grouped or causal claims; use domain-specific splits in future versions.&#x27;], {&#x27;input_sha256&#x27;: fingerprint(p), &#x27;sklearn_version&#x27;: sklearn.__version__})
+    # Public train returns a Result; train_model returns the usable in-memory object.
+    return TrainedModel(pipe, list(X.columns), target, problem, report)
+
+
+def train_report(*, data, target, problem, config, test_size=0.25, seed=42):
+    return train(data=data, target=target, problem=problem, config=config, test_size=test_size, seed=seed).report
+</code></pre>

@@ -1,0 +1,16 @@
+{
+  "checked_internal_links": 140,
+  "public_pages": 132,
+  "browser": "159.0.8154.6",
+  "contact_reply_roundtrip": true,
+  "login_logout": true,
+  "portrait_30": true,
+  "wrong_secret_denied": true,
+  "cross_origin_denied": true,
+  "invalid_tracking_denied": true,
+  "local_reference": true,
+  "activity_button": true,
+  "mobile_switch": true,
+  "live_openrouter": false,
+  "render_deployed": false
+}

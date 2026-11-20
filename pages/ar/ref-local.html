@@ -1,0 +1,192 @@
+<h1>local.py</h1><pre><code># Copyright (c) 2026 Khalid Salman. SPDX-License-Identifier: Apache-2.0
+&quot;&quot;&quot;Dependency-free text, CSV, source-code, defensive log and sensor analytics.&quot;&quot;&quot;
+from __future__ import annotations
+import ast
+import csv
+import math
+import re
+import statistics
+from collections import Counter
+from pathlib import Path
+from .core import Config, Result, ValidationError, fingerprint, input_file
+
+
+def tokens(text):
+    return re.findall(r&#x27;[^\W_]+&#x27;, text.casefold(), re.UNICODE)
+
+
+def text_analyze(*, text, config: Config, **kwargs):
+    if not isinstance(text, str) or len(text.encode(&#x27;utf-8&#x27;)) &gt; config.max_input_bytes:
+        raise ValidationError(&#x27;Text must be a string within the input limit&#x27;)
+    words = tokens(text)
+    sentences = [s.strip() for s in re.split(r&#x27;(?&lt;=[.!?؟])\s+|\n+&#x27;, text) if s.strip()]
+    stop = set(&#x27;the a an is are to of in and or for this that with على في من إلى عن هذا هذه هو هي و أو&#x27;.split())
+    freq = Counter(w for w in words if w not in stop and len(w) &gt; 1)
+    scored = [(sum(freq[w] for w in tokens(s)) / max(1, len(tokens(s))), i, s) for i, s in enumerate(sentences)]
+    selected = sorted(sorted(scored, key=lambda x: (-x[0], x[1]))[:3], key=lambda x: x[1])
+    return Result(&#x27;text.analyze&#x27;, {&#x27;characters&#x27;: len(text), &#x27;words&#x27;: len(words), &#x27;sentences&#x27;: len(sentences), &#x27;keywords&#x27;: freq.most_common(12), &#x27;extractive_summary&#x27;: &#x27; &#x27;.join(x[2] for x in selected)}, &#x27;stdlib.frequency&#x27;, [&#x27;Extractive statistics only; not an LLM or sentiment model.&#x27;])
+
+
+def read_csv(data, config):
+    p = input_file(data, config)
+    with p.open(encoding=&#x27;utf-8-sig&#x27;, newline=&#x27;&#x27;) as stream:
+        reader = csv.DictReader(stream)
+        if not reader.fieldnames or len(set(reader.fieldnames)) != len(reader.fieldnames):
+            raise ValidationError(&#x27;CSV needs a header with unique columns&#x27;)
+        rows = []
+        for row in reader:
+            if len(rows) &gt;= config.max_rows:
+                raise ValidationError(&#x27;CSV exceeds max_rows&#x27;)
+            if None in row or any(v is None for v in row.values()):
+                raise ValidationError(&#x27;Malformed CSV: row length differs from header&#x27;)
+            rows.append(row)
+    if not rows:
+        raise ValidationError(&#x27;CSV contains no data rows&#x27;)
+    return p, rows
+
+
+def finite_number(value):
+    try:
+        v = float(value)
+        return v if math.isfinite(v) else None
+    except (ValueError, TypeError):
+        return None
+
+
+def data_profile(*, data, config, **kwargs):
+    p, rows = read_csv(data, config)
+    columns = {}
+    for col in rows[0]:
+        values = [r[col] for r in rows]
+        present = [v for v in values if v.strip()]
+        numbers = [finite_number(v) for v in present]
+        numeric = bool(present) and all(v is not None for v in numbers)
+        item = {&#x27;missing&#x27;: len(values) - len(present), &#x27;unique&#x27;: len(set(present)), &#x27;type&#x27;: &#x27;numeric&#x27; if numeric else &#x27;text&#x27;}
+        if numeric:
+            item.update({&#x27;min&#x27;: min(numbers), &#x27;max&#x27;: max(numbers), &#x27;mean&#x27;: statistics.mean(numbers), &#x27;stdev&#x27;: statistics.stdev(numbers) if len(numbers) &gt; 1 else 0})
+        columns[col] = item
+    return Result(&#x27;data.profile&#x27;, {&#x27;row_count&#x27;: len(rows), &#x27;columns&#x27;: columns, &#x27;rows&#x27;: rows[:5]}, &#x27;stdlib.csv&#x27;, provenance={&#x27;input_sha256&#x27;: fingerprint(p), &#x27;preview_only&#x27;: True})
+
+
+def sensor_analyze(*, data, column, threshold=3.0, config, **kwargs):
+    p, rows = read_csv(data, config)
+    if column not in rows[0] or finite_number(threshold) is None or float(threshold) &lt;= 0:
+        raise ValidationError(&#x27;Need existing numeric column and threshold &gt; 0&#x27;)
+    vals = [finite_number(r[column]) for r in rows]
+    if any(v is None for v in vals):
+        raise ValidationError(&#x27;Sensor series must contain only finite numbers&#x27;)
+    if len(vals) &lt; 3:
+        raise ValidationError(&#x27;At least three observations required&#x27;)
+    mean, std = statistics.mean(vals), statistics.pstdev(vals)
+    scored = [{&#x27;row&#x27;: i, &#x27;value&#x27;: v, &#x27;z_score&#x27;: (v-mean)/std if std else 0.0, &#x27;anomaly&#x27;: abs(v-mean)/std &gt; float(threshold) if std else False} for i, v in enumerate(vals)]
+    return Result(&#x27;iot.analyze&#x27;, {&#x27;mean&#x27;: mean, &#x27;std&#x27;: std, &#x27;threshold&#x27;: float(threshold), &#x27;rows&#x27;: scored}, &#x27;stdlib.zscore&#x27;, [&#x27;Offline sensor analytics; no device is connected and no actuator commands are sent.&#x27;], {&#x27;input_sha256&#x27;: fingerprint(p)})
+
+
+class SourceVisitor(ast.NodeVisitor):
+    def __init__(self, name):
+        self.name = name
+        self.imports = set()
+        self.findings = []
+        self.functions = []
+        self.classes = []
+        self.aliases = {}
+
+    def add(self, node, rule, message):
+        self.findings.append({&#x27;file&#x27;: self.name, &#x27;line&#x27;: node.lineno, &#x27;rule&#x27;: rule, &#x27;message&#x27;: message})
+
+    def visit_Import(self, node):
+        for item in node.names:
+            self.imports.add(item.name)
+            self.aliases[item.asname or item.name] = item.name
+
+    def visit_ImportFrom(self, node):
+        self.imports.add(node.module or &#x27;&#x27;)
+        for item in node.names:
+            self.aliases[item.asname or item.name] = f&#x27;{node.module}.{item.name}&#x27;
+
+    def visit_FunctionDef(self, node):
+        self.functions.append({&#x27;name&#x27;: node.name, &#x27;line&#x27;: node.lineno, &#x27;documented&#x27;: bool(ast.get_docstring(node)), &#x27;branches&#x27;: sum(isinstance(n, (ast.If, ast.For, ast.While, ast.Try, ast.IfExp)) for n in ast.walk(node))})
+        self.generic_visit(node)
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_ClassDef(self, node):
+        self.classes.append({&#x27;name&#x27;: node.name, &#x27;line&#x27;: node.lineno})
+        self.generic_visit(node)
+
+    def visit_Call(self, node):
+        def full(n):
+            if isinstance(n, ast.Name):
+                return self.aliases.get(n.id, n.id)
+            if isinstance(n, ast.Attribute):
+                return full(n.value) + &#x27;.&#x27; + n.attr
+            return &#x27;&#x27;
+        name = full(node.func)
+        if name in (&#x27;eval&#x27;, &#x27;exec&#x27;, &#x27;os.system&#x27;, &#x27;pickle.load&#x27;, &#x27;pickle.loads&#x27;, &#x27;yaml.load&#x27;):
+            self.add(node, &#x27;dangerous-call&#x27;, f&#x27;Review {name}; untrusted input may execute code&#x27;)
+        if name.startswith(&#x27;subprocess.&#x27;) and any(k.arg == &#x27;shell&#x27; and isinstance(k.value, ast.Constant) and k.value.value is True for k in node.keywords):
+            self.add(node, &#x27;shell-true&#x27;, &#x27;shell=True can enable command injection&#x27;)
+        self.generic_visit(node)
+
+    def visit_ExceptHandler(self, node):
+        if node.type is None:
+            self.add(node, &#x27;bare-except&#x27;, &#x27;Bare except hides interrupts and failures&#x27;)
+        self.generic_visit(node)
+
+    def visit_Assign(self, node):
+        for target in node.targets:
+            if isinstance(target, ast.Name) and re.search(r&#x27;(password|secret|api_key|token)$&#x27;, target.id, re.I) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str) and node.value.value:
+                self.add(node, &#x27;possible-secret&#x27;, &#x27;Possible hard-coded credential (value redacted)&#x27;)
+        self.generic_visit(node)
+
+
+def code_analyze(*, path=None, code=None, config, **kwargs):
+    if (path is None) == (code is None):
+        raise ValidationError(&#x27;Provide exactly one of code= or path=&#x27;)
+    sources = []
+    if code is not None:
+        if len(code.encode()) &gt; config.max_input_bytes:
+            raise ValidationError(&#x27;Code input too large&#x27;)
+        sources.append((&#x27;&lt;inline&gt;&#x27;, code))
+    else:
+        p = Path(path)
+        if p.is_symlink():
+            raise ValidationError(&#x27;Symlink root not accepted&#x27;)
+        candidates = [p] if p.is_file() else sorted(p.rglob(&#x27;*.py&#x27;)) if p.is_dir() else []
+        total = 0
+        for f in candidates:
+            if any(part in {&#x27;.git&#x27;, &#x27;.venv&#x27;, &#x27;venv&#x27;, &#x27;__pycache__&#x27;, &#x27;node_modules&#x27;, &#x27;build&#x27;, &#x27;dist&#x27;} for part in f.parts) or f.is_symlink():
+                continue
+            input_file(f, config)
+            total += f.stat().st_size
+            if len(sources) &gt;= 1000 or total &gt; config.max_input_bytes:
+                raise ValidationError(&#x27;Project exceeds 1000 files or byte budget&#x27;)
+            sources.append((str(f.relative_to(p)) if p.is_dir() else f.name, f.read_text(encoding=&#x27;utf-8-sig&#x27;)))
+        if not sources:
+            raise ValidationError(&#x27;No Python source files found&#x27;)
+    rows, findings = [], []
+    for name, source in sources:
+        try:
+            tree = ast.parse(source, filename=name)
+        except SyntaxError as exc:
+            findings.append({&#x27;file&#x27;: name, &#x27;line&#x27;: exc.lineno, &#x27;rule&#x27;: &#x27;syntax-error&#x27;, &#x27;message&#x27;: exc.msg})
+            continue
+        visitor = SourceVisitor(name)
+        visitor.visit(tree)
+        rows.append({&#x27;file&#x27;: name, &#x27;lines&#x27;: len(source.splitlines()), &#x27;imports&#x27;: sorted(visitor.imports), &#x27;functions&#x27;: visitor.functions, &#x27;classes&#x27;: visitor.classes})
+        findings.extend(visitor.findings)
+    return Result(&#x27;code.analyze&#x27;, {&#x27;parsed_files&#x27;: len(rows), &#x27;rows&#x27;: rows, &#x27;findings&#x27;: findings}, &#x27;stdlib.ast&#x27;, [&#x27;Static heuristic review; not a proof of security. Source code was not executed.&#x27;])
+
+
+def security_logs(*, path, config, **kwargs):
+    p = input_file(path, config)
+    counts = Counter()
+    events = []
+    for i, line in enumerate(p.read_text(encoding=&#x27;utf-8&#x27;, errors=&#x27;replace&#x27;).splitlines(), 1):
+        if re.search(r&#x27;failed password|authentication failure|invalid user|login failed&#x27;, line, re.I):
+            ip = re.search(r&#x27;\b(?:\d{1,3}\.){3}\d{1,3}\b&#x27;, line)
+            host = ip.group() if ip else &#x27;unknown&#x27;
+            counts[host] += 1
+            events.append({&#x27;line&#x27;: i, &#x27;rule&#x27;: &#x27;authentication-failure&#x27;, &#x27;source&#x27;: host})
+    return Result(&#x27;security.logs&#x27;, {&#x27;rows&#x27;: events, &#x27;failed_auth_by_source&#x27;: dict(counts)}, &#x27;stdlib.rules&#x27;, [&#x27;Defensive, offline heuristic analysis only; no network scanning or exploitation.&#x27;])
+</code></pre>

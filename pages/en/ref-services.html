@@ -1,0 +1,74 @@
+<h1>services.py</h1><pre><code># Copyright (c) 2026 Khalid Salman. SPDX-License-Identifier: Apache-2.0
+&quot;&quot;&quot;Value-oriented service additions; original capability names remain stable.&quot;&quot;&quot;
+import re
+from .core import Capability,Result
+from . import arabic,business,industry,developer,engines,industrial_io,coursework
+
+
+def document_insights(*,document,config):
+    from .documents import document_read
+    from .local import text_analyze
+    doc=document_read(document=document,config=config);text=doc.data[&#x27;text&#x27;];analysis=text_analyze(text=text,config=config)
+    return Result(&#x27;document.insights&#x27;,{&#x27;characters&#x27;:len(text),&#x27;words&#x27;:analysis.data[&#x27;words&#x27;],&#x27;summary&#x27;:analysis.data[&#x27;extractive_summary&#x27;],&#x27;keywords&#x27;:analysis.data[&#x27;keywords&#x27;],&#x27;dates_found&#x27;:sorted(set(re.findall(r&#x27;\b\d{4}-\d{2}-\d{2}\b&#x27;,text))),&#x27;emails_found&#x27;:sorted(set(re.findall(r&#x27;\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b&#x27;,text)))},doc.backend+&#x27;+extractive-statistics&#x27;,doc.warnings+[&#x27;Extractive information only, not legal/clinical interpretation or automatic scanned-PDF OCR.&#x27;],doc.provenance)
+
+
+def document_search(*,document,query,config,k=3):
+    from .documents import document_read,KnowledgeBase
+    doc=document_read(document=document,config=config);kb=KnowledgeBase();kb.add(doc.data[&#x27;text&#x27;],source=str(document));result=kb.search(query,k=k);result.task=&#x27;document.search&#x27;;return result
+
+
+def group_data(*,data,group_column,config,value_column=None):
+    from .local import read_csv,finite_number
+    from .core import ValidationError
+    _,rows=read_csv(data,config)
+    if group_column not in rows[0] or (value_column is not None and value_column not in rows[0]):raise ValidationError(&#x27;Existing grouping/value columns required&#x27;)
+    groups={}
+    for row in rows:
+        key=row[group_column];item=groups.setdefault(key,{&#x27;group&#x27;:key,&#x27;count&#x27;:0,&#x27;total&#x27;:0.});item[&#x27;count&#x27;]+=1
+        if value_column:
+            value=finite_number(row[value_column])
+            if value is None:raise ValidationError(&#x27;Finite numeric value column required&#x27;)
+            item[&#x27;total&#x27;]+=value
+    result=[]
+    for key in sorted(groups):
+        item=groups[key]
+        if value_column:item[&#x27;mean&#x27;]=item[&#x27;total&#x27;]/item[&#x27;count&#x27;]
+        else:item.pop(&#x27;total&#x27;)
+        result.append(item)
+    return Result(&#x27;data.group&#x27;,{&#x27;rows&#x27;:result},&#x27;stdlib.grouped-aggregation&#x27;,[&#x27;Operational grouping only; use appropriate anonymization and authorization for patient/customer records. No clinical or credit decisions.&#x27;])
+
+
+def register_services(registry):
+    definitions=[
+      (&#x27;arabic.process&#x27;,arabic.process,&#x27;Normalize, tokenize and optionally stem Arabic text&#x27;,(&#x27;text&#x27;,),&#x27;nlp&#x27;),
+      (&#x27;nlp.train&#x27;,arabic.train_report,&#x27;Train and evaluate a labeled Arabic/multilingual text classifier&#x27;,(&#x27;data&#x27;,&#x27;text_column&#x27;,&#x27;target&#x27;),&#x27;ml&#x27;),
+      (&#x27;nlp.topics&#x27;,arabic.topics,&#x27;Discover exploratory corpus topics using LDA&#x27;,(&#x27;data&#x27;,&#x27;text_column&#x27;),&#x27;ml&#x27;),
+      (&#x27;nlp.similarity&#x27;,arabic.similarity,&#x27;Rank text passages by lexical character TF-IDF similarity&#x27;,(&#x27;texts&#x27;,&#x27;query&#x27;),&#x27;ml&#x27;),
+      (&#x27;sales.forecast&#x27;,business.sales_forecast,&#x27;Aggregate calendar months and forecast sales using temporal baselines&#x27;,(&#x27;data&#x27;,),&#x27;ml&#x27;),
+      (&#x27;data.clean&#x27;,business.clean,&#x27;Trim fields and remove exact duplicate CSV rows for review&#x27;,(&#x27;data&#x27;,),None),
+      (&#x27;data.group&#x27;,group_data,&#x27;Aggregate operational records by an explicit grouping column&#x27;,(&#x27;data&#x27;,&#x27;group_column&#x27;),None),
+      (&#x27;privacy.redact&#x27;,business.redact,&#x27;Mask email/phone patterns without pretending full anonymization&#x27;,(&#x27;text&#x27;,),None),
+      (&#x27;finance.reconcile&#x27;,business.reconcile,&#x27;Reconcile two keyed ledgers using exact decimal amounts&#x27;,(&#x27;left&#x27;,&#x27;right&#x27;,&#x27;key&#x27;,&#x27;amount_column&#x27;),None),
+      (&#x27;industry.sensors&#x27;,industry.sensors,&#x27;Extract vibration/sensor statistics and explicitly sampled spectra&#x27;,(&#x27;data&#x27;,&#x27;columns&#x27;),&#x27;ml&#x27;),
+      (&#x27;industry.control&#x27;,industry.control,&#x27;Screen measurements against separate baseline control limits&#x27;,(&#x27;data&#x27;,&#x27;column&#x27;,&#x27;baseline&#x27;),None),
+      (&#x27;industry.production&#x27;,industry.production,&#x27;Compute production yield, rejects and optional hourly throughput&#x27;,(&#x27;data&#x27;,&#x27;total_column&#x27;,&#x27;good_column&#x27;),None),
+      (&#x27;industry.maintenance&#x27;,industry.maintenance,&#x27;Evaluate a supervised maintenance-label classifier on historical data&#x27;,(&#x27;data&#x27;,&#x27;target&#x27;),&#x27;ml&#x27;),
+      (&#x27;industry.defects&#x27;,industry.defects,&#x27;Locate aligned-reference image differences for quality screening&#x27;,(&#x27;image&#x27;,&#x27;reference&#x27;),&#x27;vision&#x27;),
+      (&#x27;database.profile&#x27;,developer.database_profile,&#x27;Read SQLite schema and row counts without modifying the database&#x27;,(&#x27;database&#x27;,),None),
+      (&#x27;code.tests.generate&#x27;,developer.tests_generate,&#x27;Generate untrusted unittest suggestions with syntax diagnostics&#x27;,(&#x27;code&#x27;,),&#x27;local&#x27;),
+      (&#x27;api.schema&#x27;,api_schema,&#x27;Build the authenticated text API OpenAPI schema&#x27;,(),&#x27;api&#x27;),
+      (&#x27;onnx.predict&#x27;,engines.onnx_predict,&#x27;Run reviewed local ONNX tensors with the CPU runtime&#x27;,(&#x27;model_path&#x27;,&#x27;inputs&#x27;),&#x27;onnx&#x27;),
+      (&#x27;tensorflow.predict&#x27;,engines.tensorflow_predict,&#x27;Run a reviewed local single-output Keras model&#x27;,(&#x27;model_path&#x27;,&#x27;inputs&#x27;),&#x27;tensorflow&#x27;),
+      (&#x27;llm.compatible&#x27;,engines.compatible_chat,&#x27;Call an explicitly approved OpenAI-compatible optional inference endpoint&#x27;,(&#x27;prompt&#x27;,&#x27;endpoint&#x27;,&#x27;model&#x27;),None),
+      (&#x27;iot.modbus.read&#x27;,industrial_io.modbus_read,&#x27;Read bounded holding registers from an approved local gateway&#x27;,(&#x27;host&#x27;,&#x27;address&#x27;,&#x27;count&#x27;),&#x27;industrial&#x27;),
+      (&#x27;document.insights&#x27;,document_insights,&#x27;Extract text, keywords, dates and an extractive summary from a file&#x27;,(&#x27;document&#x27;,),&#x27;documents&#x27;),
+      (&#x27;document.search&#x27;,document_search,&#x27;Search document passages lexically with source references&#x27;,(&#x27;document&#x27;,&#x27;query&#x27;),&#x27;documents&#x27;),
+      (&#x27;ai.search&#x27;,coursework.search,&#x27;Solve a bounded unit-cost grid shortest path with A-star&#x27;,(&#x27;grid&#x27;,&#x27;start&#x27;,&#x27;goal&#x27;),None),
+    ]
+    for name,handler,description,required,extra in definitions:registry.register(Capability(name,handler,description,required,extra))
+
+
+def api_schema(*,config):
+    from .api import schema
+    return schema(config=config)
+</code></pre>

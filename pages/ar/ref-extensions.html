@@ -1,0 +1,67 @@
+<h1>extensions.py</h1><pre><code># Copyright (c) 2026 Khalid Salman. SPDX-License-Identifier: Apache-2.0
+&quot;&quot;&quot;Additive 0.2 registry; original 0.1 handlers are preserved.&quot;&quot;&quot;
+from .core import Capability, Result
+from . import language, vision, speech, learning, integrations, generative
+
+
+def rag_index(*,document,store,config):
+    from .documents import document_read
+    from .retrieval import VectorStore
+    source=document_read(document=document,config=config)
+    with VectorStore(store,config=config) as index:count=index.add(source.data[&#x27;text&#x27;],source=str(document))
+    return Result(&#x27;rag.index&#x27;,{&#x27;chunks_added&#x27;:count,&#x27;store&#x27;:str(store)},&#x27;sentence-transformers+sqlite&#x27;,provenance={&#x27;actual_weight_inference&#x27;:True})
+
+def rag_search(*,query,store,config,k=4):
+    from .retrieval import VectorStore
+    with VectorStore(store,config=config) as index:result=index.search(query,k=k)
+    result.task=&#x27;rag.search.semantic&#x27;;return result
+
+def rag_answer(*,question,store,config,model_path=None,k=3,min_score=.2):
+    from .retrieval import VectorStore
+    with VectorStore(store,config=config) as index:return index.answer(question,k=k,model_path=model_path,min_score=min_score)
+
+def llm_agent(*,goal,inputs_by_task,config,model_path=None,max_steps=1):
+    from .client import Client
+    from .automation import LLMAgent
+    return LLMAgent(client=Client(config),model_path=model_path).run(goal,inputs_by_task=inputs_by_task,max_steps=max_steps)
+
+def tick(*,store,config,now=None):
+    from .automation import Scheduler
+    from .client import Client
+    scheduler=Scheduler(store,client=Client(config))
+    try:return scheduler.tick(now=now)
+    finally:scheduler.close()
+
+
+def register_extensions(registry):
+    definitions=[
+      (&#x27;local.generate&#x27;,language.generate,&#x27;Generate text with a local trained causal language model&#x27;,(&#x27;prompt&#x27;,),&#x27;local&#x27;),
+      (&#x27;nlp.classify&#x27;,language.classify,&#x27;Classify supplied text by model likelihood of candidate labels&#x27;,(&#x27;text&#x27;,&#x27;labels&#x27;),&#x27;local&#x27;),
+      (&#x27;code.generate&#x27;,language.code_generate,&#x27;Generate untrusted Python code suggestions with a local LLM&#x27;,(&#x27;prompt&#x27;,),&#x27;local&#x27;),
+      (&#x27;code.repair&#x27;,language.code_repair,&#x27;Suggest a code repair from supplied code and error&#x27;,(&#x27;code&#x27;,&#x27;error&#x27;),&#x27;local&#x27;),
+      (&#x27;code.test&#x27;,integrations.code_test,&#x27;Run trusted unittest files with explicit OS-execution consent&#x27;,(&#x27;path&#x27;,),None),
+      (&#x27;document.summarize&#x27;,language.summarize_document,&#x27;Summarize extracted document text with a local trained LLM&#x27;,(&#x27;document&#x27;,),&#x27;local&#x27;),
+      (&#x27;vision.detect&#x27;,vision.detect,&#x27;Detect COCO objects with pretrained TorchVision SSDlite&#x27;,(&#x27;image&#x27;,),&#x27;torchvision&#x27;),
+      (&#x27;vision.classify&#x27;,vision.classify,&#x27;Classify images with pretrained MobileNet V3&#x27;,(&#x27;image&#x27;,),&#x27;torchvision&#x27;),
+      (&#x27;vision.segment&#x27;,vision.segment,&#x27;Export a semantic class mask with pretrained LRASPP&#x27;,(&#x27;image&#x27;,&#x27;output&#x27;),&#x27;torchvision&#x27;),
+      (&#x27;vision.ocr&#x27;,vision.ocr,&#x27;Recognize printed text with installed Tesseract language models&#x27;,(&#x27;image&#x27;,),None),
+      (&#x27;video.track&#x27;,vision.track,&#x27;Detect objects and associate temporary track IDs across video&#x27;,(&#x27;video&#x27;,),&#x27;torchvision&#x27;),
+      (&#x27;speech.recognize&#x27;,speech.recognize,&#x27;Transcribe speech with local CTranslate2 Whisper weights&#x27;,(&#x27;audio&#x27;,),&#x27;speech&#x27;),
+      (&#x27;speech.synthesize&#x27;,speech.synthesize,&#x27;Synthesize an audible WAV using external espeak-ng&#x27;,(&#x27;text&#x27;,&#x27;output&#x27;),None),
+      (&#x27;deep.train&#x27;,learning.neural_report,&#x27;Train and evaluate a real multilayer PyTorch network&#x27;,(&#x27;data&#x27;,&#x27;target&#x27;,&#x27;problem&#x27;),&#x27;deep&#x27;),
+      (&#x27;data.forecast&#x27;,learning.forecast,&#x27;Fit a linear time trend with chronological validation&#x27;,(&#x27;data&#x27;,&#x27;column&#x27;),&#x27;ml&#x27;),
+      (&#x27;data.recommend&#x27;,learning.recommend,&#x27;Recommend unseen items using collaborative cosine similarity&#x27;,(&#x27;data&#x27;,&#x27;user&#x27;,&#x27;user_column&#x27;,&#x27;item_column&#x27;,&#x27;rating_column&#x27;),&#x27;ml&#x27;),
+      (&#x27;security.anomalies&#x27;,learning.anomalies,&#x27;Detect multivariate anomalies with IsolationForest&#x27;,(&#x27;data&#x27;,&#x27;columns&#x27;),&#x27;ml&#x27;),
+      (&#x27;rag.index&#x27;,rag_index,&#x27;Extract a document and persist multilingual semantic embeddings&#x27;,(&#x27;document&#x27;,&#x27;store&#x27;),&#x27;vector&#x27;),
+      (&#x27;rag.search.semantic&#x27;,rag_search,&#x27;Search persisted semantic vectors with FAISS and source offsets&#x27;,(&#x27;query&#x27;,&#x27;store&#x27;),&#x27;vector&#x27;),
+      (&#x27;rag.answer&#x27;,rag_answer,&#x27;Generate a source-returning answer from semantic retrieval&#x27;,(&#x27;question&#x27;,&#x27;store&#x27;),&#x27;vector&#x27;),
+      (&#x27;agents.llm&#x27;,llm_agent,&#x27;Use a local LLM to rank allowed tools and review actual results&#x27;,(&#x27;goal&#x27;,&#x27;inputs_by_task&#x27;),&#x27;local&#x27;),
+      (&#x27;automation.tick&#x27;,tick,&#x27;Run due persisted local jobs once when the caller ticks&#x27;,(&#x27;store&#x27;,),None),
+      (&#x27;iot.mqtt.publish&#x27;,integrations.mqtt_publish,&#x27;Publish an explicitly approved MQTT message and await broker ACK&#x27;,(&#x27;host&#x27;,&#x27;topic&#x27;,&#x27;message&#x27;),&#x27;iot&#x27;),
+      (&#x27;iot.mqtt.read&#x27;,integrations.mqtt_read,&#x27;Read real MQTT messages from an explicitly configured broker&#x27;,(&#x27;host&#x27;,&#x27;topic&#x27;),&#x27;iot&#x27;),
+      (&#x27;robotics.serial&#x27;,integrations.serial_exchange,&#x27;Exchange bounded data on a caller-approved local serial port&#x27;,(&#x27;port&#x27;,),&#x27;iot&#x27;),
+    ]
+    for name,handler,desc,required,extra in definitions:registry.register(Capability(name,handler,desc,required,extra))
+    for name,handler,desc in [(&#x27;image.generate&#x27;,generative.image_generate,&#x27;Experimental local Stable Diffusion integration&#x27;),(&#x27;video.generate&#x27;,generative.video_generate,&#x27;Experimental local CogVideoX integration&#x27;)]:
+        registry.register(Capability(name,handler,desc,(&#x27;prompt&#x27;,&#x27;model_path&#x27;,&#x27;output&#x27;),&#x27;diffusion&#x27;,&#x27;adapter-not-runtime-tested&#x27;))
+</code></pre>

@@ -1,0 +1,2673 @@
+<h1>ALFAROUQ_AI_COMPLETE_CODING_GUIDE.md</h1><pre><code># ALFAROUQ AI COMPLETE CODING GUIDE
+## الدليل العملي الشامل — 0.3.0a1
+تاريخ التحقق: 2026-11-19. الكود الحالي Apache-2.0؛ حقوق المؤلف لخالد سلمان من اليمن.
+
+### ما المكتبة وما حدودها؟
+بوابة Python محلية أولاً لأدوات AI وتحليل البيانات وخدمات عملية. تعيد نتائج
+حقيقية مع backend وتحذيرات ومصدر، ولا تخلق عتاداً أو دقة أو صلاحية قانونية.
+كل مثال خدمة قابل للتشغيل أدناه نُفذ من النص نفسه، وسجله ومخرجاته في
+reports/coding-guide-results. ثلاثة موصلات غير مختبرة مفصولة بلا مثال نجاح وهمي.
+
+## التثبيت والإعداد
+من المجلد المفكوك أنشئ بيئة: `python -m venv .venv` ثم فعلها بالطريقة المناسبة
+لنظامك: `.venv\Scripts\Activate.ps1` في PowerShell أو `source .venv/bin/activate`
+في Linux/macOS. ثبّت من المصدر `python -m pip install .` أو wheel المرفق في dist.
+لا تفترض أن الاسم العام على PyPI محجوز للمشروع قبل التحقق من النشر الفعلي.
+
+النواة بلا اعتماديات تشغيل إلزامية. أضف فقط ما تحتاجه، مثل
+`python -m pip install &#x27;.[nlp,ml]&#x27;`. الإضافات الفعلية: ml، vision، documents،
+speech، semantic، objects، persistence، local، torchvision، deep، vector، iot،
+diffusion، nlp، api، onnx، tensorflow، industrial، gdrive، dev. المحركات الثقيلة
+اختيارية؛ قد تحتاج برامج نظام مستقلة مثل Tesseract وحزم eng/ara وespeak-ng وMosquitto.
+PyTorch CPU wheels تقلل تنزيل CUDA غير المطلوبة؛ اتبع إرشادات نظامك الرسمية.
+Python 3.10+ مستهدف، والتنفيذ المحلي هنا Python 3.12/Linux/CPU. لا تدّعي مصفوفة CI
+أن Windows/macOS أو Colab/Kaggle/Hugging Face قد اختبرت فعلياً في هذه المهمة.
+
+### الشبكة والأوزان والمفاتيح
+لا تنزيل أو تثبيت خفي عند import. config.allow_network وallow_model_download
+موافقتان صريحتان. models تحت ~/.cache/alfarouqai/models أو ALFAROUQ_MODEL_HOME.
+راجع الرخصة والحجم والمراجعة المثبتة قبل الموافقة. لا أوزان ضخمة داخل ZIP.
+api_key_env يستقبل اسم متغير البيئة لا قيمة المفتاح. لا تضع الأسرار في المصدر
+أو notebook؛ استعمل مدير أسرار بيئتك. Remote endpoints تحتاج allow_remote وHTTPS.
+سكربت Google Drive يحتاج OAuth منك؛ لم يُربط حساب Google أثناء التسليم.
+
+## بوابة سطر واحد وموديل كبير حسب الموارد
+اختبر المثال التالي بأوزان حقيقية مخزنة محلياً:
+```python
+from alfarouqai import AI
+result = AI(&#x27;What is the capital of France?&#x27;, model=&#x27;smollm2-135m&#x27;, max_new_tokens=24)
+```
+كما اختبر AI على prompt عام بلا model؛ هذا افتراض محلي للتوليد النصي، لا إذن
+بتنفيذ أوامر النظام أو تحكم صناعي. التحليل ذو الملفات أو الهدف الواضح يختار
+الخدمة المدعومة؛ الغموض أو نقص target/reference لا يملآن بالتخمين.
+
+Model جلسة قابلة للاستعمال المتكرر مع close/with. backend local يقبل النموذج
+المختار أو مجلد causal-LM محلياً متوافقاً مع Transformers، لا كل معمارية.
+backend ollama أو compatible يمرر اسم النموذج إلى خادمك، وهو الذي يتحمل العتاد.
+Model/AI model gateway يدعمان device=auto/cpu/cuda؛ اختبر CPU ورفض CUDA غير المتاح،
+ولم يختبر استدلال GPU فعلي. environment وmodel_plan أدوات تقدير لا ضمان fit.
+تقدير weights لا يحسب KV cache والسياق والدفعات والتكميم كاملاً. لا وعد بتشغيل
+أكبر نموذج على الهاتف؛ اقرأ الدليل فيه وشغّل الحساب على عتاد مناسب أو endpoint.
+
+## التهيئة المشتركة للأمثلة
+نفّذ التالي مرة من جذر AlFarouqAI المفكوك ثم كتلة الخدمة. أدوات fixtures من
+المصدر المرفق وتولد بيانات تعليمية مصطنعة؛ ليست قراءات مصنع أو مرضى حقيقية.
+لا يتم تشغيل خادم عند الاستيراد. الملفات المؤقتة تمنع استبدال بياناتك.
+```python
+from pathlib import Path
+import tempfile, threading
+from alfarouqai import AI, Client, Config, Scheduler, prepare_model
+from examples.guide_support import make_fixtures, media_fixtures, model_server, broker, modbus_server, create_onnx
+ROOT = Path.cwd()  # run from the unpacked AlFarouqAI directory
+PHOTO = ROOT/&#x27;identity/founder/khalid-salman-original.jpg&#x27;
+workspace = tempfile.TemporaryDirectory()
+DATA, OUT = make_fixtures(workspace.name)
+ai = Client()
+
+```
+كل مثال كامل محفوظ أيضاً تحت examples/guide، ويمكن تشغيله من Terminal من جذر
+المشروع. في Jupyter/Colab/Kaggle ثبّت wheel ثم ارفع المصدر لأدوات الأمثلة واضبط
+current directory إلى جذر المشروع، ثم شغّل التهيئة والكتلة نفسها. هذا تعليم
+تشغيل، لا ادعاء أن المنصات السحابية نفذت في التحقق المحلي. لملفاتك الخاصة
+استبدل DATA/PHOTO بالمسارات التي تملك حق معالجتها؛ الخدمة نفسها غالباً سطر واحد.
+
+## جميع الخدمات الفعلية
+### 1. `text.analyze`
+
+Extractive Arabic/English text statistics and summary
+
+**المتطلبات:** `core/system`. **المدخلات:** `text`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;text.analyze&#x27;, text=&#x27;الذكاء الاصطناعي يساعد الطلاب. Python helps researchers.&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;stdlib.frequency&quot;,
+  &quot;data&quot;: {
+    &quot;characters&quot;: 56,
+    &quot;words&quot;: 7,
+    &quot;sentences&quot;: 2,
+    &quot;keywords&quot;: [
+      [
+        &quot;الذكاء&quot;,
+        1
+      ],
+      [
+        &quot;الاصطناعي&quot;,
+        1
+      ]
+    ],
+    &quot;extractive_summary&quot;: &quot;الذكاء الاصطناعي يساعد الطلاب. Python helps researchers.&quot;
+  },
+  &quot;warnings&quot;: [
+    &quot;Extractive statistics only; not an LLM or sentiment model.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/text_analyze.py` من جذر المشروع.
+
+### 2. `data.profile`
+
+Profile a UTF-8 CSV with missing values and numeric statistics
+
+**المتطلبات:** `core/system`. **المدخلات:** `data`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;data.profile&#x27;, data=DATA/&#x27;numeric.csv&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;stdlib.csv&quot;,
+  &quot;data&quot;: {
+    &quot;row_count&quot;: 100,
+    &quot;columns&quot;: {
+      &quot;x&quot;: {
+        &quot;missing&quot;: 0,
+        &quot;unique&quot;: 10,
+        &quot;type&quot;: &quot;numeric&quot;,
+        &quot;min&quot;: 0.0,
+        &quot;max&quot;: 9.0
+      },
+      &quot;y&quot;: {
+        &quot;missing&quot;: 0,
+        &quot;unique&quot;: 10,
+        &quot;type&quot;: &quot;numeric&quot;,
+        &quot;min&quot;: 0.0,
+        &quot;max&quot;: 9.0
+      },
+      &quot;target&quot;: {
+        &quot;missing&quot;: 0,
+        &quot;unique&quot;: 2,
+        &quot;type&quot;: &quot;numeric&quot;,
+        &quot;min&quot;: 0.0,
+        &quot;max&quot;: 1.0
+      }
+    },
+    &quot;rows&quot;: [
+      {
+        &quot;x&quot;: &quot;0&quot;,
+        &quot;y&quot;: &quot;0&quot;,
+        &quot;target&quot;: &quot;0&quot;
+      },
+      {
+        &quot;x&quot;: &quot;1&quot;,
+        &quot;y&quot;: &quot;0&quot;,
+        &quot;target&quot;: &quot;0&quot;
+      }
+    ]
+  },
+  &quot;warnings&quot;: []
+}
+```
+
+**Terminal:** `python examples/guide/data_profile.py` من جذر المشروع.
+
+### 3. `ml.train`
+
+Train/test a RandomForest with explicit target/problem
+
+**المتطلبات:** `ml`. **المدخلات:** `data, target, problem`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;ml.train&#x27;, data=DATA/&#x27;numeric.csv&#x27;, target=&#x27;target&#x27;, problem=&#x27;classification&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;scikit-learn.RandomForest&quot;,
+  &quot;data&quot;: {
+    &quot;problem&quot;: &quot;classification&quot;,
+    &quot;target&quot;: &quot;target&quot;,
+    &quot;features&quot;: [
+      &quot;x&quot;,
+      &quot;y&quot;
+    ],
+    &quot;numeric_features&quot;: [
+      &quot;x&quot;,
+      &quot;y&quot;
+    ],
+    &quot;train_rows&quot;: 75
+  },
+  &quot;warnings&quot;: [
+    &quot;Held-out split, not cross-validation. Not suitable evidence for time-series, grouped or causal claims; use domain-specific splits in future versions.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/ml_train.py` من جذر المشروع.
+
+### 4. `image.analyze`
+
+Local image statistics and frontal face detection
+
+**المتطلبات:** `vision`. **المدخلات:** `image`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;image.analyze&#x27;, image=PHOTO)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;opencv.HaarCascade&quot;,
+  &quot;data&quot;: {
+    &quot;width&quot;: 720,
+    &quot;height&quot;: 1600,
+    &quot;channels&quot;: 3,
+    &quot;mean_rgb&quot;: [
+      64.36682725694445,
+      57.51885243055556
+    ],
+    &quot;faces&quot;: [
+      {
+        &quot;x&quot;: 129,
+        &quot;y&quot;: 601,
+        &quot;width&quot;: 506,
+        &quot;height&quot;: 506
+      }
+    ]
+  },
+  &quot;warnings&quot;: [
+    &quot;Face detection only, not identity recognition or general object detection. Detections can be wrong.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/image_analyze.py` من جذر المشروع.
+
+### 5. `image.objects`
+
+General object detection using reviewed local model weights
+
+**المتطلبات:** `objects`. **المدخلات:** `image, model_path`.
+
+**غير مثبت باستدلال فعلي:** الموصل القديم يتطلب نموذج Transformers محلياً متوافقاً؛ لم يختبر بأوزان فعلية في هذا الإصدار. البديل vision.detect مختبر ولا يحذف المسار القديم.
+
+### 6. `video.motion`
+
+Bounded frame-difference motion regions
+
+**المتطلبات:** `vision`. **المدخلات:** `video`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+media_fixtures(DATA, PHOTO)
+result = ai.run(&#x27;video.motion&#x27;, video=DATA/&#x27;clip.avi&#x27;, max_frames=3)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;opencv.frame-difference&quot;,
+  &quot;data&quot;: {
+    &quot;fps&quot;: 5.0,
+    &quot;processed_frames&quot;: 3,
+    &quot;truncated&quot;: false,
+    &quot;rows&quot;: [
+      {
+        &quot;frame&quot;: 0,
+        &quot;time_seconds&quot;: 0.0,
+        &quot;changed_fraction&quot;: 0.0,
+        &quot;boxes&quot;: []
+      },
+      {
+        &quot;frame&quot;: 1,
+        &quot;time_seconds&quot;: 0.2,
+        &quot;changed_fraction&quot;: 0.0,
+        &quot;boxes&quot;: []
+      }
+    ]
+  },
+  &quot;warnings&quot;: [
+    &quot;Motion regions only, not action understanding, person identification or persistent tracking. Camera movement can trigger detections.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/video_motion.py` من جذر المشروع.
+
+### 7. `audio.info`
+
+PCM WAV metadata
+
+**المتطلبات:** `core/system`. **المدخلات:** `audio`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+media_fixtures(DATA, PHOTO)
+result = ai.run(&#x27;audio.info&#x27;, audio=DATA/&#x27;silence.wav&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;stdlib.wave&quot;,
+  &quot;data&quot;: {
+    &quot;channels&quot;: 1,
+    &quot;sample_rate&quot;: 16000,
+    &quot;sample_width_bytes&quot;: 2,
+    &quot;frames&quot;: 16000,
+    &quot;duration_seconds&quot;: 1.0
+  },
+  &quot;warnings&quot;: []
+}
+```
+
+**Terminal:** `python examples/guide/audio_info.py` من جذر المشروع.
+
+### 8. `speech.transcribe`
+
+Whisper transcription with an explicit local model
+
+**المتطلبات:** `speech`. **المدخلات:** `audio`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+ai.run(&#x27;speech.synthesize&#x27;, text=&#x27;Hello world. A speech recognition test.&#x27;, output=OUT/&#x27;speech.wav&#x27;)
+result = ai.run(&#x27;speech.transcribe&#x27;, audio=OUT/&#x27;speech.wav&#x27;, model_path=str(prepare_model(&#x27;whisper-tiny&#x27;)), language=&#x27;en&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;faster-whisper.cpu-int8&quot;,
+  &quot;data&quot;: {
+    &quot;language&quot;: &quot;en&quot;,
+    &quot;text&quot;: &quot;The Long World, a speech recognition test.&quot;,
+    &quot;rows&quot;: [
+      {
+        &quot;start&quot;: 0.0,
+        &quot;end&quot;: 3.0,
+        &quot;text&quot;: &quot; The Long World, a speech recognition test.&quot;
+      }
+    ]
+  },
+  &quot;warnings&quot;: []
+}
+```
+
+**Terminal:** `python examples/guide/speech_transcribe.py` من جذر المشروع.
+
+### 9. `document.read`
+
+Extract text from TXT/PDF/DOCX/XLSX
+
+**المتطلبات:** `documents`. **المدخلات:** `document`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;document.read&#x27;, document=DATA/&#x27;note.txt&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;stdlib.text&quot;,
+  &quot;data&quot;: {
+    &quot;text&quot;: &quot;AlFarouq AI helps students use Python. Temperature sensors measure heat.\nخالد سلمان مؤسس المشروع. التاريخ 2026-11-16.&quot;,
+    &quot;characters&quot;: 117,
+    &quot;rows&quot;: []
+  },
+  &quot;warnings&quot;: [
+    &quot;Text extraction only; scanned PDFs need OCR, formulas are not recalculated, complex layout may be lost.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/document_read.py` من جذر المشروع.
+
+### 10. `code.analyze`
+
+Non-executing Python AST and project review
+
+**المتطلبات:** `core/system`. **المدخلات:** `راجع الوظيفة`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;code.analyze&#x27;, code=&#x27;import os\nos.system(command)\n&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;stdlib.ast&quot;,
+  &quot;data&quot;: {
+    &quot;parsed_files&quot;: 1,
+    &quot;rows&quot;: [
+      {
+        &quot;file&quot;: &quot;&lt;inline&gt;&quot;,
+        &quot;lines&quot;: 2,
+        &quot;imports&quot;: [
+          &quot;os&quot;
+        ],
+        &quot;functions&quot;: [],
+        &quot;classes&quot;: []
+      }
+    ],
+    &quot;findings&quot;: [
+      {
+        &quot;file&quot;: &quot;&lt;inline&gt;&quot;,
+        &quot;line&quot;: 2,
+        &quot;rule&quot;: &quot;dangerous-call&quot;,
+        &quot;message&quot;: &quot;Review os.system; untrusted input may execute code&quot;
+      }
+    ]
+  },
+  &quot;warnings&quot;: [
+    &quot;Static heuristic review; not a proof of security. Source code was not executed.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/code_analyze.py` من جذر المشروع.
+
+### 11. `security.logs`
+
+Defensive authentication log analysis
+
+**المتطلبات:** `core/system`. **المدخلات:** `path`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;security.logs&#x27;, path=DATA/&#x27;auth.log&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;stdlib.rules&quot;,
+  &quot;data&quot;: {
+    &quot;rows&quot;: [
+      {
+        &quot;line&quot;: 1,
+        &quot;rule&quot;: &quot;authentication-failure&quot;,
+        &quot;source&quot;: &quot;192.0.2.10&quot;
+      }
+    ],
+    &quot;failed_auth_by_source&quot;: {
+      &quot;192.0.2.10&quot;: 1
+    }
+  },
+  &quot;warnings&quot;: [
+    &quot;Defensive, offline heuristic analysis only; no network scanning or exploitation.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/security_logs.py` من جذر المشروع.
+
+### 12. `iot.analyze`
+
+Offline sensor time-series z-score anomaly flags
+
+**المتطلبات:** `core/system`. **المدخلات:** `data, column`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;iot.analyze&#x27;, data=DATA/&#x27;sensors.csv&#x27;, column=&#x27;temperature&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;stdlib.zscore&quot;,
+  &quot;data&quot;: {
+    &quot;mean&quot;: 23.425,
+    &quot;std&quot;: 9.096393516113954,
+    &quot;threshold&quot;: 3.0,
+    &quot;rows&quot;: [
+      {
+        &quot;row&quot;: 0,
+        &quot;value&quot;: 21.0,
+        &quot;z_score&quot;: -0.26658917027986917,
+        &quot;anomaly&quot;: false
+      },
+      {
+        &quot;row&quot;: 1,
+        &quot;value&quot;: 22.0,
+        &quot;z_score&quot;: -0.15665549181394375,
+        &quot;anomaly&quot;: false
+      }
+    ]
+  },
+  &quot;warnings&quot;: [
+    &quot;Offline sensor analytics; no device is connected and no actuator commands are sent.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/iot_analyze.py` من جذر المشروع.
+
+### 13. `llm.chat`
+
+Opt-in Ollama text and supported vision chat
+
+**المتطلبات:** `core/system`. **المدخلات:** `prompt`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+with model_server() as origin:
+    result = Client(Config(allow_network=True, ollama_url=origin, model=&#x27;reference-smollm&#x27;)).run(&#x27;llm.chat&#x27;, prompt=&#x27;What is the capital of France?&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;ollama&quot;,
+  &quot;data&quot;: {
+    &quot;text&quot;: &quot;The capital of France is Paris.&quot;,
+    &quot;model&quot;: &quot;reference-smollm&quot;,
+    &quot;done&quot;: true
+  },
+  &quot;warnings&quot;: [
+    &quot;Generated content may be incorrect. Verify citations and code. Ollama must be configured to avoid cloud-backed aliases.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/llm_chat.py` من جذر المشروع.
+
+### 14. `local.generate`
+
+Generate text with a local trained causal language model
+
+**المتطلبات:** `local`. **المدخلات:** `prompt`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai(&#x27;Explain Python briefly.&#x27;, task=&#x27;local.generate&#x27;, max_new_tokens=40)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;transformers.local-causal-lm&quot;,
+  &quot;data&quot;: {
+    &quot;text&quot;: &quot;Python is a high-level, interpreted programming language that is widely used for web development, data analysis, machine learning, and automation. It is a versatile language that c …&quot;,
+    &quot;generated_tokens&quot;: 40,
+    &quot;input_tokens&quot;: 29
+  },
+  &quot;warnings&quot;: [
+    &quot;Generated content can be wrong. Default 135M model is English-first and limited; not a strongest-model or Arabic-quality claim. Input is truncated to 1024 tokens.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/local_generate.py` من جذر المشروع.
+
+### 15. `nlp.classify`
+
+Classify supplied text by model likelihood of candidate labels
+
+**المتطلبات:** `local`. **المدخلات:** `text, labels`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;nlp.classify&#x27;, text=&#x27;The service was excellent.&#x27;, labels=[&#x27;positive&#x27;,&#x27;negative&#x27;])
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;local-llm.label-likelihood&quot;,
+  &quot;data&quot;: {
+    &quot;label&quot;: &quot;positive&quot;,
+    &quot;rows&quot;: [
+      {
+        &quot;label&quot;: &quot;positive&quot;,
+        &quot;relative_score&quot;: 0.5228655338287354,
+        &quot;mean_log_likelihood&quot;: -12.288873672485352
+      },
+      {
+        &quot;label&quot;: &quot;negative&quot;,
+        &quot;relative_score&quot;: 0.47713443636894226,
+        &quot;mean_log_likelihood&quot;: -12.380399703979492
+      }
+    ]
+  },
+  &quot;warnings&quot;: [
+    &quot;Relative scores are not calibrated probabilities; labels are ranked by a small LLM, not a task-finetuned classifier.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/nlp_classify.py` من جذر المشروع.
+
+### 16. `code.generate`
+
+Generate untrusted Python code suggestions with a local LLM
+
+**المتطلبات:** `local`. **المدخلات:** `prompt`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;code.generate&#x27;, prompt=&#x27;Write a Python function add(a,b).&#x27;, max_new_tokens=60)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;transformers.local-causal-lm&quot;,
+  &quot;data&quot;: {
+    &quot;text&quot;: &quot;```python\ndef add(a, b):\n    return a + b\n```\n\nThis function uses the built-in `+` operator to add two numbers.&quot;,
+    &quot;generated_tokens&quot;: 36,
+    &quot;input_tokens&quot;: 42
+  },
+  &quot;warnings&quot;: [
+    &quot;Generated content can be wrong. Default 135M model is English-first and limited; not a strongest-model or Arabic-quality claim. Input is truncated to 1024 tokens.&quot;,
+    &quot;Code is untrusted, not executed or proven correct. Review and test in a separate environment.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/code_generate.py` من جذر المشروع.
+
+### 17. `code.repair`
+
+Suggest a code repair from supplied code and error
+
+**المتطلبات:** `local`. **المدخلات:** `code, error`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;code.repair&#x27;, code=&#x27;def add(a,b)\n return a+b&#x27;, error=&#x27;missing colon&#x27;, max_new_tokens=60)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;transformers.local-causal-lm&quot;,
+  &quot;data&quot;: {
+    &quot;text&quot;: &quot;def add(a,b):\n    return a+b\n\nprint(add(1,2))&quot;,
+    &quot;generated_tokens&quot;: 23,
+    &quot;input_tokens&quot;: 58
+  },
+  &quot;warnings&quot;: [
+    &quot;Generated content can be wrong. Default 135M model is English-first and limited; not a strongest-model or Arabic-quality claim. Input is truncated to 1024 tokens.&quot;,
+    &quot;Suggested repair only; original files are not modified and correctness is not guaranteed.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/code_repair.py` من جذر المشروع.
+
+### 18. `code.test`
+
+Run trusted unittest files with explicit OS-execution consent
+
+**المتطلبات:** `core/system`. **المدخلات:** `path`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;code.test&#x27;, path=DATA/&#x27;trusted_tests&#x27;, consent=True)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;python.unittest.subprocess&quot;,
+  &quot;data&quot;: {
+    &quot;returncode&quot;: 0,
+    &quot;passed&quot;: true,
+    &quot;timed_out&quot;: false,
+    &quot;log&quot;: &quot;test_add (test_math.T.test_add) ... ok\n\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nOK\n&quot;
+  },
+  &quot;warnings&quot;: [
+    &quot;Trusted-code runner only. Isolation flag and timeout do NOT block network/filesystem access or child-process side effects.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/code_test.py` من جذر المشروع.
+
+### 19. `document.summarize`
+
+Summarize extracted document text with a local trained LLM
+
+**المتطلبات:** `local`. **المدخلات:** `document`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;document.summarize&#x27;, document=DATA/&#x27;note.txt&#x27;, max_new_tokens=50)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;transformers.local-causal-lm&quot;,
+  &quot;data&quot;: {
+    &quot;text&quot;: &quot;AlFarouq AI helps students use Python. Temperature sensors measure heat.\nخالد سلمان مؤسس المشروع. التاريخ 2026&quot;,
+    &quot;generated_tokens&quot;: 50,
+    &quot;input_tokens&quot;: 109
+  },
+  &quot;warnings&quot;: [
+    &quot;Generated content can be wrong. Default 135M model is English-first and limited; not a strongest-model or Arabic-quality claim. Input is truncated to 1024 tokens.&quot;,
+    &quot;Only first 12000 characters supplied; LLM token cap can truncate further. Not guaranteed faithful.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/document_summarize.py` من جذر المشروع.
+
+### 20. `vision.detect`
+
+Detect COCO objects with pretrained TorchVision SSDlite
+
+**المتطلبات:** `torchvision`. **المدخلات:** `image`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;vision.detect&#x27;, image=PHOTO)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;torchvision.ssdlite320-coco&quot;,
+  &quot;data&quot;: {
+    &quot;rows&quot;: [
+      {
+        &quot;label&quot;: &quot;person&quot;,
+        &quot;label_id&quot;: 1,
+        &quot;score&quot;: 0.90146404504776,
+        &quot;box_xyxy&quot;: [
+          4.11,
+          417.11
+        ]
+      }
+    ]
+  },
+  &quot;warnings&quot;: [
+    &quot;Object detections are uncertain, not identity recognition. COCO category coverage is limited.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/vision_detect.py` من جذر المشروع.
+
+### 21. `vision.classify`
+
+Classify images with pretrained MobileNet V3
+
+**المتطلبات:** `torchvision`. **المدخلات:** `image`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;vision.classify&#x27;, image=PHOTO, top_k=3)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;torchvision.mobilenet-v3-small&quot;,
+  &quot;data&quot;: {
+    &quot;rows&quot;: [
+      {
+        &quot;label&quot;: &quot;sunglass&quot;,
+        &quot;score&quot;: 0.33679741621017456
+      },
+      {
+        &quot;label&quot;: &quot;sunglasses&quot;,
+        &quot;score&quot;: 0.18979160487651825
+      }
+    ]
+  },
+  &quot;warnings&quot;: [
+    &quot;ImageNet labels are not a universal image understanding vocabulary.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/vision_classify.py` من جذر المشروع.
+
+### 22. `vision.segment`
+
+Export a semantic class mask with pretrained LRASPP
+
+**المتطلبات:** `torchvision`. **المدخلات:** `image, output`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;vision.segment&#x27;, image=PHOTO, output=OUT/&#x27;mask.png&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;torchvision.lraspp-voc&quot;,
+  &quot;data&quot;: {
+    &quot;mask_path&quot;: &quot;/tmp/tmp6hvgesbh/outputs/mask.png&quot;,
+    &quot;width&quot;: 720,
+    &quot;height&quot;: 1600,
+    &quot;rows&quot;: [
+      {
+        &quot;class_id&quot;: 0,
+        &quot;label&quot;: &quot;__background__&quot;,
+        &quot;pixels&quot;: 713433
+      },
+      {
+        &quot;class_id&quot;: 15,
+        &quot;label&quot;: &quot;person&quot;,
+        &quot;pixels&quot;: 438567
+      }
+    ]
+  },
+  &quot;warnings&quot;: [
+    &quot;Semantic class mask (pixel values are class IDs), not individual-instance segmentation.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/vision_segment.py` من جذر المشروع.
+
+### 23. `vision.ocr`
+
+Recognize printed text with installed Tesseract language models
+
+**المتطلبات:** `core/system`. **المدخلات:** `image`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+media_fixtures(DATA, PHOTO)
+result = ai.run(&#x27;vision.ocr&#x27;, image=DATA/&#x27;ocr.png&#x27;, language=&#x27;eng&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;tesseract.system&quot;,
+  &quot;data&quot;: {
+    &quot;text&quot;: &quot;ALFAROUQ Al 2026&quot;,
+    &quot;rows&quot;: [
+      {
+        &quot;text&quot;: &quot;ALFAROUQ&quot;,
+        &quot;confidence&quot;: 92.66124,
+        &quot;x&quot;: 20,
+        &quot;y&quot;: 47,
+        &quot;width&quot;: 225
+      },
+      {
+        &quot;text&quot;: &quot;Al&quot;,
+        &quot;confidence&quot;: 95.619019,
+        &quot;x&quot;: 261,
+        &quot;y&quot;: 48,
+        &quot;width&quot;: 36
+      }
+    ],
+    &quot;language&quot;: &quot;eng&quot;
+  },
+  &quot;warnings&quot;: [
+    &quot;Recognition depends on scan quality and installed language packs; Arabic quality not guaranteed.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/vision_ocr.py` من جذر المشروع.
+
+### 24. `video.track`
+
+Detect objects and associate temporary track IDs across video
+
+**المتطلبات:** `torchvision`. **المدخلات:** `video`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+media_fixtures(DATA, PHOTO)
+result = ai.run(&#x27;video.track&#x27;, video=DATA/&#x27;clip.avi&#x27;, max_frames=3)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;torchvision.ssdlite+centroid-tracker&quot;,
+  &quot;data&quot;: {
+    &quot;rows&quot;: [
+      {
+        &quot;frame&quot;: 0,
+        &quot;time_seconds&quot;: 0.0,
+        &quot;objects&quot;: [
+          {
+            &quot;label&quot;: &quot;person&quot;,
+            &quot;label_id&quot;: 1,
+            &quot;score&quot;: 0.9135314226150513,
+            &quot;box_xyxy&quot;: [
+              2.08,
+              206.75
+            ],
+            &quot;track_id&quot;: 1
+          }
+        ]
+      },
+      {
+        &quot;frame&quot;: 1,
+        &quot;time_seconds&quot;: 0.2,
+        &quot;objects&quot;: [
+          {
+            &quot;label&quot;: &quot;person&quot;,
+            &quot;label_id&quot;: 1,
+            &quot;score&quot;: 0.9398543238639832,
+            &quot;box_xyxy&quot;: [
+              1.73,
+              207.22
+            ],
+            &quot;track_id&quot;: 1
+          }
+        ]
+      }
+    ],
+    &quot;truncated&quot;: false,
+    &quot;processed_frames&quot;: 3
+  },
+  &quot;warnings&quot;: [
+    &quot;Temporary same-class centroid tracks; can swap IDs under occlusion/crossing. Not action recognition or identity.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/video_track.py` من جذر المشروع.
+
+### 25. `speech.recognize`
+
+Transcribe speech with local CTranslate2 Whisper weights
+
+**المتطلبات:** `speech`. **المدخلات:** `audio`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+ai.run(&#x27;speech.synthesize&#x27;, text=&#x27;Hello world. A speech recognition test.&#x27;, output=OUT/&#x27;speech.wav&#x27;)
+result = ai.run(&#x27;speech.recognize&#x27;, audio=OUT/&#x27;speech.wav&#x27;, language=&#x27;en&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;faster-whisper.cpu-int8&quot;,
+  &quot;data&quot;: {
+    &quot;language&quot;: &quot;en&quot;,
+    &quot;text&quot;: &quot;The Long World, a speech recognition test.&quot;,
+    &quot;rows&quot;: [
+      {
+        &quot;start&quot;: 0.0,
+        &quot;end&quot;: 3.0,
+        &quot;text&quot;: &quot; The Long World, a speech recognition test.&quot;
+      }
+    ]
+  },
+  &quot;warnings&quot;: []
+}
+```
+
+**Terminal:** `python examples/guide/speech_recognize.py` من جذر المشروع.
+
+### 26. `speech.synthesize`
+
+Synthesize an audible WAV using external espeak-ng
+
+**المتطلبات:** `core/system`. **المدخلات:** `text, output`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;speech.synthesize&#x27;, text=&#x27;Hello world.&#x27;, output=OUT/&#x27;speech.wav&#x27;, voice=&#x27;en-us&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;espeak-ng.system&quot;,
+  &quot;data&quot;: {
+    &quot;audio_path&quot;: &quot;/tmp/tmplj86bmcy/outputs/speech.wav&quot;,
+    &quot;voice&quot;: &quot;en-us&quot;,
+    &quot;channels&quot;: 1,
+    &quot;sample_rate&quot;: 22050,
+    &quot;sample_width_bytes&quot;: 2
+  },
+  &quot;warnings&quot;: [
+    &quot;Classical speech synthesis, not neural natural-voice cloning. Voice availability/languages depend on installed executable. External executable license remains independent.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/speech_synthesize.py` من جذر المشروع.
+
+### 27. `deep.train`
+
+Train and evaluate a real multilayer PyTorch network
+
+**المتطلبات:** `deep`. **المدخلات:** `data, target, problem`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;deep.train&#x27;, data=DATA/&#x27;numeric.csv&#x27;, target=&#x27;target&#x27;, problem=&#x27;classification&#x27;, epochs=30)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;pytorch.cpu-mlp&quot;,
+  &quot;data&quot;: {
+    &quot;problem&quot;: &quot;classification&quot;,
+    &quot;features&quot;: [
+      &quot;x&quot;,
+      &quot;y&quot;
+    ],
+    &quot;hidden_layers&quot;: [
+      32,
+      16
+    ],
+    &quot;epochs&quot;: 30,
+    &quot;initial_loss&quot;: 0.6771047115325928
+  },
+  &quot;warnings&quot;: [
+    &quot;Small tabular MLP, not universal deep-learning/finetuning. Random split, not time/group aware.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/deep_train.py` من جذر المشروع.
+
+### 28. `data.forecast`
+
+Fit a linear time trend with chronological validation
+
+**المتطلبات:** `ml`. **المدخلات:** `data, column`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;data.forecast&#x27;, data=DATA/&#x27;sensors.csv&#x27;, column=&#x27;temperature&#x27;, horizon=3)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;numpy.linear-trend&quot;,
+  &quot;data&quot;: {
+    &quot;holdout_mae&quot;: 5.861162023460413,
+    &quot;rows&quot;: [
+      {
+        &quot;step&quot;: 1,
+        &quot;prediction&quot;: 24.676923076923067
+      },
+      {
+        &quot;step&quot;: 2,
+        &quot;prediction&quot;: 24.737992495309562
+      }
+    ]
+  },
+  &quot;warnings&quot;: [
+    &quot;Linear trend baseline, not seasonal forecasting. Input CSV row order is treated as time. Chronological 80/20 holdout.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/data_forecast.py` من جذر المشروع.
+
+### 29. `data.recommend`
+
+Recommend unseen items using collaborative cosine similarity
+
+**المتطلبات:** `ml`. **المدخلات:** `data, user, user_column, item_column, rating_column`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;data.recommend&#x27;, data=DATA/&#x27;ratings.csv&#x27;, user=&#x27;u1&#x27;, user_column=&#x27;user&#x27;, item_column=&#x27;item&#x27;, rating_column=&#x27;rating&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;numpy.user-cosine-collaborative-filtering&quot;,
+  &quot;data&quot;: {
+    &quot;rows&quot;: [
+      {
+        &quot;item&quot;: &quot;c&quot;,
+        &quot;score&quot;: 4.999999999993657
+      }
+    ]
+  },
+  &quot;warnings&quot;: [
+    &quot;Small-data collaborative baseline, no cold-start or fairness guarantees.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/data_recommend.py` من جذر المشروع.
+
+### 30. `security.anomalies`
+
+Detect multivariate anomalies with IsolationForest
+
+**المتطلبات:** `ml`. **المدخلات:** `data, columns`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;security.anomalies&#x27;, data=DATA/&#x27;sensors.csv&#x27;, columns=[&#x27;time&#x27;,&#x27;temperature&#x27;])
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;sklearn.IsolationForest&quot;,
+  &quot;data&quot;: {
+    &quot;rows&quot;: [
+      {
+        &quot;row&quot;: 0,
+        &quot;anomaly&quot;: true,
+        &quot;decision_score&quot;: -0.03739177628545154
+      },
+      {
+        &quot;row&quot;: 1,
+        &quot;anomaly&quot;: false,
+        &quot;decision_score&quot;: 0.0012024764228415474
+      }
+    ]
+  },
+  &quot;warnings&quot;: [
+    &quot;Unsupervised anomalies are not proof of a cyberattack.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/security_anomalies.py` من جذر المشروع.
+
+### 31. `rag.index`
+
+Extract a document and persist multilingual semantic embeddings
+
+**المتطلبات:** `vector`. **المدخلات:** `document, store`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;rag.index&#x27;, document=DATA/&#x27;note.txt&#x27;, store=OUT/&#x27;knowledge.sqlite&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;sentence-transformers+sqlite&quot;,
+  &quot;data&quot;: {
+    &quot;chunks_added&quot;: 1,
+    &quot;store&quot;: &quot;/tmp/tmpsvhkvm96/outputs/knowledge.sqlite&quot;
+  },
+  &quot;warnings&quot;: []
+}
+```
+
+**Terminal:** `python examples/guide/rag_index.py` من جذر المشروع.
+
+### 32. `rag.search.semantic`
+
+Search persisted semantic vectors with FAISS and source offsets
+
+**المتطلبات:** `vector`. **المدخلات:** `query, store`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+ai.run(&#x27;rag.index&#x27;, document=DATA/&#x27;note.txt&#x27;, store=OUT/&#x27;knowledge.sqlite&#x27;)
+result = ai.run(&#x27;rag.search.semantic&#x27;, query=&#x27;measuring temperature&#x27;, store=OUT/&#x27;knowledge.sqlite&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;sentence-transformers+faiss+sqlite&quot;,
+  &quot;data&quot;: {
+    &quot;query&quot;: &quot;measuring temperature&quot;,
+    &quot;rows&quot;: [
+      {
+        &quot;id&quot;: 1,
+        &quot;source&quot;: &quot;/tmp/tmp250puhr0/data/note.txt&quot;,
+        &quot;start&quot;: 0,
+        &quot;end&quot;: 117,
+        &quot;text&quot;: &quot;AlFarouq AI helps students use Python. Temperature sensors measure heat.\nخالد سلمان مؤسس المشروع. التاريخ 2026-11-16.&quot;
+      }
+    ]
+  },
+  &quot;warnings&quot;: [
+    &quot;Cosine score is not a calibrated confidence or truth probability.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/rag_search_semantic.py` من جذر المشروع.
+
+### 33. `rag.answer`
+
+Generate a source-returning answer from semantic retrieval
+
+**المتطلبات:** `vector`. **المدخلات:** `question, store`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+ai.run(&#x27;rag.index&#x27;, document=DATA/&#x27;note.txt&#x27;, store=OUT/&#x27;knowledge.sqlite&#x27;)
+result = ai.run(&#x27;rag.answer&#x27;, question=&#x27;What measures heat?&#x27;, store=OUT/&#x27;knowledge.sqlite&#x27;, min_score=.1)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;transformers.local-causal-lm&quot;,
+  &quot;data&quot;: {
+    &quot;text&quot;: &quot;خالد سلمان مؤسس المشروع. التاريخ 2026-11-16.&quot;,
+    &quot;generated_tokens&quot;: 42,
+    &quot;input_tokens&quot;: 144,
+    &quot;sources&quot;: [
+      {
+        &quot;id&quot;: 1,
+        &quot;source&quot;: &quot;/tmp/tmp1ppknzdd/data/note.txt&quot;,
+        &quot;start&quot;: 0,
+        &quot;end&quot;: 117,
+        &quot;text&quot;: &quot;AlFarouq AI helps students use Python. Temperature sensors measure heat.\nخالد سلمان مؤسس المشروع. التاريخ 2026-11-16.&quot;
+      }
+    ],
+    &quot;abstained&quot;: false
+  },
+  &quot;warnings&quot;: [
+    &quot;Generated content can be wrong. Default 135M model is English-first and limited; not a strongest-model or Arabic-quality claim. Input is truncated to 1024 tokens.&quot;,
+    &quot;Citation presence and factual entailment are NOT guaranteed. Verify against returned sources.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/rag_answer.py` من جذر المشروع.
+
+### 34. `agents.llm`
+
+Use a local LLM to rank allowed tools and review actual results
+
+**المتطلبات:** `local`. **المدخلات:** `goal, inputs_by_task`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;agents.llm&#x27;, goal=&#x27;Analyze text statistics.&#x27;, inputs_by_task={&#x27;text.analyze&#x27;:{&#x27;text&#x27;:&#x27;Python helps students.&#x27;}})
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;local-llm-constrained-planner+tools+reviewer&quot;,
+  &quot;data&quot;: {
+    &quot;results&quot;: {
+      &quot;text.analyze&quot;: {
+        &quot;task&quot;: &quot;text.analyze&quot;,
+        &quot;data&quot;: {
+          &quot;characters&quot;: 22,
+          &quot;words&quot;: 3,
+          &quot;sentences&quot;: 1,
+          &quot;keywords&quot;: [
+            [
+              &quot;python&quot;,
+              1
+            ],
+            [
+              &quot;helps&quot;,
+              1
+            ]
+          ],
+          &quot;extractive_summary&quot;: &quot;Python helps students.&quot;
+        },
+        &quot;backend&quot;: &quot;stdlib.frequency&quot;,
+        &quot;warnings&quot;: [
+          &quot;Extractive statistics only; not an LLM or sentiment model.&quot;
+        ],
+        &quot;provenance&quot;: {
+          &quot;library_version&quot;: &quot;0.3.0a1&quot;,
+          &quot;elapsed_seconds&quot;: 0.000581,
+          &quot;network_policy&quot;: &quot;explicit opt-in&quot;,
+          &quot;executed&quot;: true
+        }
+      }
+    },
+    &quot;trace&quot;: [
+      {
+        &quot;role&quot;: &quot;llm-planner&quot;,
+        &quot;ranking&quot;: {
+          &quot;label&quot;: &quot;Extractive Arabic/English text statistics and summary&quot;,
+          &quot;rows&quot;: [
+            {
+              &quot;label&quot;: &quot;Extractive Arabic/English text statistics and summary&quot;,
+              &quot;relative_score&quot;: 0.5684041380882263,
+              &quot;mean_log_likelihood&quot;: -5.793736934661865
+            },
+            {
+              &quot;label&quot;: &quot;Finish without using another tool&quot;,
+              &quot;relative_score&quot;: 0.43159589171409607,
+              &quot;mean_log_likelihood&quot;: -6.069079875946045
+            }
+          ]
+        },
+        &quot;step&quot;: 0
+      },
+      {
+        &quot;role&quot;: &quot;specialist&quot;,
+        &quot;task&quot;: &quot;text.analyze&quot;,
+        &quot;executed&quot;: true
+      }
+    ],
+    &quot;review&quot;: &quot;\&quot;Text.analyze\&quot; analyzes text statistics and provides a summary of the results.\n\n\&quot;backend\&quot; is a synonym for \&quot;standard library.\&quot;\n\n\&quot;verification\&quot; is not a valid term in this context.\n …&quot;,
+    &quot;completed_tools&quot;: 1
+  },
+  &quot;warnings&quot;: [
+    &quot;Planner and reviewer share one small local model. Roles are not independent trained agents. No arbitrary tool generation/execution; review can be wrong.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/agents_llm.py` من جذر المشروع.
+
+### 35. `automation.tick`
+
+Run due persisted local jobs once when the caller ticks
+
+**المتطلبات:** `core/system`. **المدخلات:** `store`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+scheduler = Scheduler(OUT/&#x27;jobs.sqlite&#x27;)
+scheduler.add(&#x27;one&#x27;,&#x27;text.analyze&#x27;,{&#x27;text&#x27;:&#x27;Hello&#x27;},run_at=0)
+scheduler.close()
+result = ai.run(&#x27;automation.tick&#x27;, store=OUT/&#x27;jobs.sqlite&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;sqlite.caller-driven-scheduler&quot;,
+  &quot;data&quot;: {
+    &quot;rows&quot;: [
+      {
+        &quot;id&quot;: &quot;one&quot;,
+        &quot;status&quot;: &quot;completed&quot;,
+        &quot;result&quot;: {
+          &quot;task&quot;: &quot;text.analyze&quot;,
+          &quot;data&quot;: {
+            &quot;characters&quot;: 5,
+            &quot;words&quot;: 1,
+            &quot;sentences&quot;: 1,
+            &quot;keywords&quot;: [
+              [
+                &quot;hello&quot;,
+                1
+              ]
+            ],
+            &quot;extractive_summary&quot;: &quot;Hello&quot;
+          },
+          &quot;backend&quot;: &quot;stdlib.frequency&quot;,
+          &quot;warnings&quot;: [
+            &quot;Extractive statistics only; not an LLM or sentiment model.&quot;
+          ],
+          &quot;provenance&quot;: {
+            &quot;library_version&quot;: &quot;0.3.0a1&quot;,
+            &quot;elapsed_seconds&quot;: 0.000465,
+            &quot;network_policy&quot;: &quot;explicit opt-in&quot;,
+            &quot;executed&quot;: true
+          }
+        }
+      }
+    ]
+  },
+  &quot;warnings&quot;: [
+    &quot;At-most-once job claiming; a crash can leave running jobs unresolved. No daemon, recurrence or background execution is implied.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/automation_tick.py` من جذر المشروع.
+
+### 36. `iot.mqtt.publish`
+
+Publish an explicitly approved MQTT message and await broker ACK
+
+**المتطلبات:** `iot`. **المدخلات:** `host, topic, message`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+with broker() as port:
+    result = Client(Config(allow_network=True)).run(&#x27;iot.mqtt.publish&#x27;, host=&#x27;127.0.0.1&#x27;, port=port, topic=&#x27;demo/readings&#x27;, message={&#x27;temperature&#x27;:24}, consent=True)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;paho-mqtt.qos1&quot;,
+  &quot;data&quot;: {
+    &quot;topic&quot;: &quot;demo/readings&quot;,
+    &quot;bytes&quot;: 19,
+    &quot;acknowledged&quot;: true
+  },
+  &quot;warnings&quot;: [
+    &quot;Broker acknowledgement is NOT evidence that a physical device acted successfully.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/iot_mqtt_publish.py` من جذر المشروع.
+
+### 37. `iot.mqtt.read`
+
+Read real MQTT messages from an explicitly configured broker
+
+**المتطلبات:** `iot`. **المدخلات:** `host, topic`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+with broker() as port:
+    def publish():
+        import time
+        time.sleep(.5)
+        Client(Config(allow_network=True)).run(&#x27;iot.mqtt.publish&#x27;, host=&#x27;127.0.0.1&#x27;, port=port, topic=&#x27;demo/readings&#x27;, message=&#x27;24&#x27;, consent=True)
+    thread = threading.Thread(target=publish); thread.start()
+    result = Client(Config(allow_network=True)).run(&#x27;iot.mqtt.read&#x27;, host=&#x27;127.0.0.1&#x27;, port=port, topic=&#x27;demo/readings&#x27;, duration=4)
+    thread.join()
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;paho-mqtt.subscribe&quot;,
+  &quot;data&quot;: {
+    &quot;rows&quot;: [
+      {
+        &quot;topic&quot;: &quot;demo/readings&quot;,
+        &quot;payload&quot;: &quot;24&quot;,
+        &quot;qos&quot;: 1
+      }
+    ],
+    &quot;timed_out&quot;: false
+  },
+  &quot;warnings&quot;: [
+    &quot;Only messages actually received are returned. Local broker tests do not prove physical sensor integration.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/iot_mqtt_read.py` من جذر المشروع.
+
+### 38. `robotics.serial`
+
+Exchange bounded data on a caller-approved local serial port
+
+**المتطلبات:** `iot`. **المدخلات:** `port`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+import os, select
+master, slave = os.openpty()
+def device_side():
+    if select.select([master],[],[],4)[0]:
+        os.read(master,128); os.write(master,b&#x27;PONG&#x27;)
+thread=threading.Thread(target=device_side); thread.start()
+try:
+    result=Client(Config(timeout=2)).run(&#x27;robotics.serial&#x27;,port=os.ttyname(slave),command=&#x27;PING&#x27;,read_bytes=4,consent=True)
+    thread.join()
+finally:
+    os.close(master); os.close(slave)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;pyserial.local-port&quot;,
+  &quot;data&quot;: {
+    &quot;port&quot;: &quot;/dev/pts/0&quot;,
+    &quot;written_bytes&quot;: 4,
+    &quot;received_hex&quot;: &quot;504f4e47&quot;,
+    &quot;text&quot;: &quot;PONG&quot;
+  },
+  &quot;warnings&quot;: [
+    &quot;Raw serial transport only, not robot kinematics/navigation or safety certification. A successful write does not prove an actuator state.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/robotics_serial.py` من جذر المشروع.
+
+### 39. `image.generate`
+
+Experimental local Stable Diffusion integration
+
+**المتطلبات:** `diffusion`. **المدخلات:** `prompt, model_path, output`.
+
+**غير مثبت باستدلال فعلي:** مسار Stable Diffusion تجريبي غير مختبر بأوزان فعلية ضمن هذه الموارد. لا ندرج مثال توليد تحت وصف مختبر.
+
+### 40. `video.generate`
+
+Experimental local CogVideoX integration
+
+**المتطلبات:** `diffusion`. **المدخلات:** `prompt, model_path, output`.
+
+**غير مثبت باستدلال فعلي:** مسار CogVideoX يتطلب موارد ونموذجاً مناسباً؛ لم يجر استدلال فعلي، لذلك لا يوجد مثال تشغيل مثبت هنا.
+
+### 41. `arabic.process`
+
+Normalize, tokenize and optionally stem Arabic text
+
+**المتطلبات:** `nlp`. **المدخلات:** `text`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.ar(&#x27;يكتب الطلاب دروس اللغة العربية في المدارس&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;unicode+nltk.ISRI&quot;,
+  &quot;data&quot;: {
+    &quot;normalized&quot;: &quot;يكتب الطلاب دروس اللغة العربية في المدارس&quot;,
+    &quot;tokens&quot;: [
+      &quot;يكتب&quot;,
+      &quot;الطلاب&quot;
+    ],
+    &quot;filtered_tokens&quot;: [
+      &quot;يكتب&quot;,
+      &quot;الطلاب&quot;
+    ],
+    &quot;stems&quot;: [
+      &quot;كتب&quot;,
+      &quot;طلب&quot;
+    ],
+    &quot;word_count&quot;: 7
+  },
+  &quot;warnings&quot;: [
+    &quot;ISRI is heuristic stemming, not context-aware lemmatization, POS, NER or dialect understanding. Normalization can merge distinct spellings; preserve original source.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/arabic_process.py` من جذر المشروع.
+
+### 42. `nlp.train`
+
+Train and evaluate a labeled Arabic/multilingual text classifier
+
+**المتطلبات:** `ml`. **المدخلات:** `data, text_column, target`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+model = ai.text_train(data=DATA/&#x27;corpus.csv&#x27;, text_column=&#x27;text&#x27;, target=&#x27;label&#x27;)
+result = model.report
+print(model.predict([&#x27;خدمة ممتازة رائعة&#x27;]).to_dict())
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;sklearn.char-tfidf+logistic&quot;,
+  &quot;data&quot;: {
+    &quot;classes&quot;: [
+      &quot;negative&quot;,
+      &quot;positive&quot;
+    ],
+    &quot;train_rows&quot;: 36,
+    &quot;test_rows&quot;: 12,
+    &quot;duplicates_removed&quot;: 0,
+    &quot;accuracy&quot;: 1.0
+  },
+  &quot;warnings&quot;: [
+    &quot;Character n-gram baseline for labeled Arabic/multilingual text. No pretrained sentiment/medical model. Exact duplicates are removed, but author/topic/group leakage still needs domain-aware splitting.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/nlp_train.py` من جذر المشروع.
+
+### 43. `nlp.topics`
+
+Discover exploratory corpus topics using LDA
+
+**المتطلبات:** `ml`. **المدخلات:** `data, text_column`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;nlp.topics&#x27;, data=DATA/&#x27;corpus.csv&#x27;, text_column=&#x27;text&#x27;, n_topics=2)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;sklearn.LDA&quot;,
+  &quot;data&quot;: {
+    &quot;rows&quot;: [
+      {
+        &quot;topic&quot;: 0,
+        &quot;words&quot;: [
+          &quot;تجربة&quot;,
+          &quot;خدمة&quot;
+        ]
+      },
+      {
+        &quot;topic&quot;: 1,
+        &quot;words&quot;: [
+          &quot;رقم&quot;,
+          &quot;خدمة&quot;
+        ]
+      }
+    ]
+  },
+  &quot;warnings&quot;: [
+    &quot;Unsupervised topics are exploratory, not known ground-truth categories. Arabic morphology/dialects require appropriate preprocessing and evaluation.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/nlp_topics.py` من جذر المشروع.
+
+### 44. `nlp.similarity`
+
+Rank text passages by lexical character TF-IDF similarity
+
+**المتطلبات:** `ml`. **المدخلات:** `texts, query`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;nlp.similarity&#x27;, texts=[&#x27;تعلم بايثون&#x27;,&#x27;صيانة مضخة&#x27;], query=&#x27;بايثون&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;sklearn.lexical-char-tfidf&quot;,
+  &quot;data&quot;: {
+    &quot;rows&quot;: [
+      {
+        &quot;index&quot;: 0,
+        &quot;text&quot;: &quot;تعلم بايثون&quot;,
+        &quot;score&quot;: 0.7745966692414835
+      },
+      {
+        &quot;index&quot;: 1,
+        &quot;text&quot;: &quot;صيانة مضخة&quot;,
+        &quot;score&quot;: 0.0
+      }
+    ]
+  },
+  &quot;warnings&quot;: [
+    &quot;Lexical similarity, NOT semantic embeddings. Use rag.search.semantic for trained semantic retrieval.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/nlp_similarity.py` من جذر المشروع.
+
+### 45. `sales.forecast`
+
+Aggregate calendar months and forecast sales using temporal baselines
+
+**المتطلبات:** `ml`. **المدخلات:** `data`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.sales(DATA/&#x27;sales.csv&#x27;, horizon=1)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;pandas.monthly-aggregation+numpy.temporal-baseline&quot;,
+  &quot;data&quot;: {
+    &quot;date_column&quot;: &quot;date&quot;,
+    &quot;value_column&quot;: &quot;sales&quot;,
+    &quot;history_months&quot;: 24,
+    &quot;holdout_months&quot;: 3,
+    &quot;holdout_mae&quot;: 0.0
+  },
+  &quot;warnings&quot;: [
+    &quot;Forecasts are estimates, not guaranteed revenue. No calibrated uncertainty interval, promotion/exogenous or causal model. Negative forecasts are not silently clipped.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/sales_forecast.py` من جذر المشروع.
+
+### 46. `data.clean`
+
+Trim fields and remove exact duplicate CSV rows for review
+
+**المتطلبات:** `core/system`. **المدخلات:** `data`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;data.clean&#x27;, data=DATA/&#x27;appointments.csv&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;stdlib.explicit-dedup&quot;,
+  &quot;data&quot;: {
+    &quot;input_rows&quot;: 3,
+    &quot;duplicates_removed&quot;: 0,
+    &quot;missing_by_column&quot;: {
+      &quot;department&quot;: 0,
+      &quot;waiting_minutes&quot;: 0
+    },
+    &quot;rows&quot;: [
+      {
+        &quot;department&quot;: &quot;Lab&quot;,
+        &quot;waiting_minutes&quot;: &quot;10&quot;
+      },
+      {
+        &quot;department&quot;: &quot;Clinic&quot;,
+        &quot;waiting_minutes&quot;: &quot;20&quot;
+      }
+    ]
+  },
+  &quot;warnings&quot;: [
+    &quot;Whitespace and exact duplicates only. No arbitrary imputation or destructive in-place overwrite. Review missing-value semantics before modeling.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/data_clean.py` من جذر المشروع.
+
+### 47. `data.group`
+
+Aggregate operational records by an explicit grouping column
+
+**المتطلبات:** `core/system`. **المدخلات:** `data, group_column`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;data.group&#x27;, data=DATA/&#x27;appointments.csv&#x27;, group_column=&#x27;department&#x27;, value_column=&#x27;waiting_minutes&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;stdlib.grouped-aggregation&quot;,
+  &quot;data&quot;: {
+    &quot;rows&quot;: [
+      {
+        &quot;group&quot;: &quot;Clinic&quot;,
+        &quot;count&quot;: 1,
+        &quot;total&quot;: 20.0,
+        &quot;mean&quot;: 20.0
+      },
+      {
+        &quot;group&quot;: &quot;Lab&quot;,
+        &quot;count&quot;: 2,
+        &quot;total&quot;: 22.0,
+        &quot;mean&quot;: 11.0
+      }
+    ]
+  },
+  &quot;warnings&quot;: [
+    &quot;Operational grouping only; use appropriate anonymization and authorization for patient/customer records. No clinical or credit decisions.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/data_group.py` من جذر المشروع.
+
+### 48. `privacy.redact`
+
+Mask email/phone patterns without pretending full anonymization
+
+**المتطلبات:** `core/system`. **المدخلات:** `text`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;privacy.redact&#x27;, text=&#x27;Contact person@example.org +967 700 123 456&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;stdlib.regex&quot;,
+  &quot;data&quot;: {
+    &quot;text&quot;: &quot;Contact [EMAIL] [PHONE]&quot;,
+    &quot;counts&quot;: {
+      &quot;EMAIL&quot;: 1,
+      &quot;PHONE&quot;: 1
+    }
+  },
+  &quot;warnings&quot;: [
+    &quot;Limited email/phone masking, not comprehensive PII anonymization or HIPAA/GDPR compliance. Numbers can be false positives; names/medical identifiers may remain.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/privacy_redact.py` من جذر المشروع.
+
+### 49. `finance.reconcile`
+
+Reconcile two keyed ledgers using exact decimal amounts
+
+**المتطلبات:** `core/system`. **المدخلات:** `left, right, key, amount_column`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;finance.reconcile&#x27;, left=DATA/&#x27;left.csv&#x27;, right=DATA/&#x27;right.csv&#x27;, key=&#x27;id&#x27;, amount_column=&#x27;amount&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;decimal.keyed-reconciliation&quot;,
+  &quot;data&quot;: {
+    &quot;counts&quot;: {
+      &quot;matched&quot;: 1,
+      &quot;missing-right&quot;: 1,
+      &quot;missing-left&quot;: 1
+    },
+    &quot;rows&quot;: [
+      {
+        &quot;key&quot;: &quot;a&quot;,
+        &quot;status&quot;: &quot;matched&quot;,
+        &quot;difference&quot;: &quot;0.00&quot;
+      },
+      {
+        &quot;key&quot;: &quot;b&quot;,
+        &quot;status&quot;: &quot;missing-right&quot;,
+        &quot;difference&quot;: null
+      }
+    ]
+  },
+  &quot;warnings&quot;: [
+    &quot;Operational reconciliation only, not fraud detection, investment advice or automated payment approval. Currency/unit must already match.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/finance_reconcile.py` من جذر المشروع.
+
+### 50. `industry.sensors`
+
+Extract vibration/sensor statistics and explicitly sampled spectra
+
+**المتطلبات:** `ml`. **المدخلات:** `data, columns`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;industry.sensors&#x27;, data=DATA/&#x27;sensors.csv&#x27;, columns=[&#x27;temperature&#x27;], sample_rate=1)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;numpy.signal-features&quot;,
+  &quot;data&quot;: {
+    &quot;rows&quot;: [
+      {
+        &quot;sensor&quot;: &quot;temperature&quot;,
+        &quot;samples&quot;: 40,
+        &quot;mean&quot;: 23.425,
+        &quot;std&quot;: 9.096393516113956,
+        &quot;rms&quot;: 25.129166321229203
+      }
+    ]
+  },
+  &quot;warnings&quot;: [
+    &quot;Frequency estimates assume uniform sampling at the explicitly supplied Hz. Features alone do not diagnose bearing faults or predict remaining useful life.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/industry_sensors.py` من جذر المشروع.
+
+### 51. `industry.control`
+
+Screen measurements against separate baseline control limits
+
+**المتطلبات:** `core/system`. **المدخلات:** `data, column, baseline`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;industry.control&#x27;, data=DATA/&#x27;sensors.csv&#x27;, baseline=DATA/&#x27;baseline.csv&#x27;, column=&#x27;temperature&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;statistics.phase-II-shewhart&quot;,
+  &quot;data&quot;: {
+    &quot;mean&quot;: 21.975,
+    &quot;baseline_std&quot;: 0.83166499665831,
+    &quot;lower_control_limit&quot;: 19.48000501002507,
+    &quot;upper_control_limit&quot;: 24.469994989974932,
+    &quot;rows&quot;: [
+      {
+        &quot;row&quot;: 0,
+        &quot;value&quot;: 21.0,
+        &quot;out_of_control&quot;: false
+      },
+      {
+        &quot;row&quot;: 1,
+        &quot;value&quot;: 22.0,
+        &quot;out_of_control&quot;: false
+      }
+    ]
+  },
+  &quot;warnings&quot;: [
+    &quot;Baseline-estimated statistical control limits are NOT engineering specification limits. Check baseline stability, autocorrelation, stationarity and sampling before action.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/industry_control.py` من جذر المشروع.
+
+### 52. `industry.production`
+
+Compute production yield, rejects and optional hourly throughput
+
+**المتطلبات:** `core/system`. **المدخلات:** `data, total_column, good_column`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;industry.production&#x27;, data=DATA/&#x27;production.csv&#x27;, total_column=&#x27;total&#x27;, good_column=&#x27;good&#x27;, operating_hours=3)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;stdlib.production-accounting&quot;,
+  &quot;data&quot;: {
+    &quot;total_units&quot;: 300.0,
+    &quot;good_units&quot;: 285.0,
+    &quot;rejected_units&quot;: 15.0,
+    &quot;yield_fraction&quot;: 0.95,
+    &quot;reject_fraction&quot;: 0.05
+  },
+  &quot;warnings&quot;: [
+    &quot;No OEE is claimed without planned time, availability, ideal cycle time and consistent definitions. Check units, duplicate shifts and count provenance.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/industry_production.py` من جذر المشروع.
+
+### 53. `industry.maintenance`
+
+Evaluate a supervised maintenance-label classifier on historical data
+
+**المتطلبات:** `ml`. **المدخلات:** `data, target`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;industry.maintenance&#x27;, data=DATA/&#x27;numeric.csv&#x27;, target=&#x27;target&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;scikit-learn.RandomForest&quot;,
+  &quot;data&quot;: {
+    &quot;problem&quot;: &quot;classification&quot;,
+    &quot;target&quot;: &quot;target&quot;,
+    &quot;features&quot;: [
+      &quot;x&quot;,
+      &quot;y&quot;
+    ],
+    &quot;numeric_features&quot;: [
+      &quot;x&quot;,
+      &quot;y&quot;
+    ],
+    &quot;train_rows&quot;: 75
+  },
+  &quot;warnings&quot;: [
+    &quot;Held-out split, not cross-validation. Not suitable evidence for time-series, grouped or causal claims; use domain-specific splits in future versions.&quot;,
+    &quot;Supervised historical-label classifier, not calibrated failure probability or remaining useful life. Random split is a teaching baseline; asset/time grouped validation is required before production maintenance decisions. No automatic shutdown or actuation.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/industry_maintenance.py` من جذر المشروع.
+
+### 54. `industry.defects`
+
+Locate aligned-reference image differences for quality screening
+
+**المتطلبات:** `vision`. **المدخلات:** `image, reference`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+media_fixtures(DATA, PHOTO)
+result = ai.inspect(DATA/&#x27;bad.png&#x27;, reference=DATA/&#x27;good.png&#x27;, output=OUT/&#x27;difference.png&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;opencv.aligned-reference-difference&quot;,
+  &quot;data&quot;: {
+    &quot;candidate_count&quot;: 1,
+    &quot;changed_fraction&quot;: 0.05865478515625,
+    &quot;rows&quot;: [
+      {
+        &quot;x&quot;: 35,
+        &quot;y&quot;: 45,
+        &quot;width&quot;: 31,
+        &quot;height&quot;: 31
+      }
+    ],
+    &quot;mask_path&quot;: &quot;/tmp/tmpmz8qvmm3/outputs/difference.png&quot;
+  },
+  &quot;warnings&quot;: [
+    &quot;Difference candidates, NOT a semantic defect diagnosis or validated factory acceptance rule. Lighting, pose and alignment changes can cause false alarms. Requires a representative known-good reference.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/industry_defects.py` من جذر المشروع.
+
+### 55. `database.profile`
+
+Read SQLite schema and row counts without modifying the database
+
+**المتطلبات:** `core/system`. **المدخلات:** `database`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;database.profile&#x27;, database=DATA/&#x27;factory.sqlite&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;sqlite.read-only&quot;,
+  &quot;data&quot;: {
+    &quot;rows&quot;: [
+      {
+        &quot;table&quot;: &quot;readings&quot;,
+        &quot;row_count&quot;: 1,
+        &quot;columns&quot;: [
+          {
+            &quot;name&quot;: &quot;id&quot;,
+            &quot;type&quot;: &quot;INTEGER&quot;,
+            &quot;not_null&quot;: false,
+            &quot;primary_key_position&quot;: 1
+          },
+          {
+            &quot;name&quot;: &quot;value&quot;,
+            &quot;type&quot;: &quot;REAL&quot;,
+            &quot;not_null&quot;: false,
+            &quot;primary_key_position&quot;: 0
+          }
+        ]
+      }
+    ]
+  },
+  &quot;warnings&quot;: [
+    &quot;Schema and row counts only; no row values disclosed, SQL repairs, writes or remote DB access. This is not a vulnerability audit.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/database_profile.py` من جذر المشروع.
+
+### 56. `code.tests.generate`
+
+Generate untrusted unittest suggestions with syntax diagnostics
+
+**المتطلبات:** `local`. **المدخلات:** `code`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;code.tests.generate&#x27;, code=&#x27;def add(a,b):\n    return a+b\n&#x27;, max_new_tokens=80)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;transformers.local-causal-lm&quot;,
+  &quot;data&quot;: {
+    &quot;text&quot;: &quot;```python\ndef add(a,b):\n    return a+b\n```\n\nThis function takes two arguments `a` and `b`, adds them together, and returns the result. It does not execute the function.&quot;,
+    &quot;generated_tokens&quot;: 48,
+    &quot;input_tokens&quot;: 58,
+    &quot;syntax_valid&quot;: true
+  },
+  &quot;warnings&quot;: [
+    &quot;Generated content can be wrong. Default 135M model is English-first and limited; not a strongest-model or Arabic-quality claim. Input is truncated to 1024 tokens.&quot;,
+    &quot;LLM-generated test suggestions, not validated test coverage or guaranteed assertions. Never execute untrusted suggestions automatically.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/code_tests_generate.py` من جذر المشروع.
+
+### 57. `api.schema`
+
+Build the authenticated text API OpenAPI schema
+
+**المتطلبات:** `api`. **المدخلات:** `راجع الوظيفة`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;api.schema&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;fastapi.openapi&quot;,
+  &quot;data&quot;: {
+    &quot;openapi&quot;: {
+      &quot;openapi&quot;: &quot;3.1.0&quot;,
+      &quot;info&quot;: {
+        &quot;title&quot;: &quot;AlFarouq AI&quot;,
+        &quot;description&quot;: &quot;Authenticated local text services; not a clinical/financial decision system.&quot;,
+        &quot;version&quot;: &quot;0.3.0a1&quot;
+      },
+      &quot;paths&quot;: {
+        &quot;/health&quot;: {
+          &quot;get&quot;: {
+            &quot;summary&quot;: &quot;Health&quot;,
+            &quot;operationId&quot;: &quot;health_health_get&quot;,
+            &quot;responses&quot;: {
+              &quot;200&quot;: {
+                &quot;description&quot;: &quot;Successful Response&quot;,
+                &quot;content&quot;: {
+                  &quot;application/json&quot;: {
+                    &quot;schema&quot;: {}
+                  }
+                }
+              }
+            }
+          }
+        },
+        &quot;/v1/run&quot;: {
+          &quot;post&quot;: {
+            &quot;summary&quot;: &quot;Run&quot;,
+            &quot;operationId&quot;: &quot;run_v1_run_post&quot;,
+            &quot;responses&quot;: {
+              &quot;200&quot;: {
+                &quot;description&quot;: &quot;Successful Response&quot;,
+                &quot;content&quot;: {
+                  &quot;application/json&quot;: {
+                    &quot;schema&quot;: {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  &quot;warnings&quot;: [
+    &quot;TestClient/schema validation is not public deployment, TLS, rate limiting or a production security audit.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/api_schema.py` من جذر المشروع.
+
+### 58. `onnx.predict`
+
+Run reviewed local ONNX tensors with the CPU runtime
+
+**المتطلبات:** `onnx`. **المدخلات:** `model_path, inputs`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+create_onnx(DATA/&#x27;double.onnx&#x27;)
+result = ai.run(&#x27;onnx.predict&#x27;, model_path=DATA/&#x27;double.onnx&#x27;, inputs={&#x27;x&#x27;:[[2.],[3.]]})
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;onnxruntime.CPUExecutionProvider&quot;,
+  &quot;data&quot;: {
+    &quot;outputs&quot;: {
+      &quot;y&quot;: [
+        [
+          4.0
+        ],
+        [
+          6.0
+        ]
+      ]
+    }
+  },
+  &quot;warnings&quot;: [
+    &quot;Only reviewed local models; native runtime is not an OS sandbox. External tensor data and custom-op libraries are not loaded by this adapter.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/onnx_predict.py` من جذر المشروع.
+
+### 59. `tensorflow.predict`
+
+Run a reviewed local single-output Keras model
+
+**المتطلبات:** `tensorflow`. **المدخلات:** `model_path, inputs`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+import tensorflow as tf
+model=tf.keras.Sequential([tf.keras.layers.Input(shape=(1,)),tf.keras.layers.Dense(1)])
+import numpy as np
+model.layers[0].set_weights([np.array([[2.]],dtype=&#x27;float32&#x27;),np.array([1.],dtype=&#x27;float32&#x27;)])
+model.save(DATA/&#x27;linear.keras&#x27;)
+result = ai.run(&#x27;tensorflow.predict&#x27;, model_path=DATA/&#x27;linear.keras&#x27;, inputs=[[2.]])
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;tensorflow.keras.cpu&quot;,
+  &quot;data&quot;: {
+    &quot;outputs&quot;: [
+      [
+        5.0
+      ]
+    ]
+  },
+  &quot;warnings&quot;: [
+    &quot;safe_mode is defense in depth, not permission to load hostile files. Reviewed models only; no custom objects or training API claimed.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/tensorflow_predict.py` من جذر المشروع.
+
+### 60. `llm.compatible`
+
+Call an explicitly approved OpenAI-compatible optional inference endpoint
+
+**المتطلبات:** `core/system`. **المدخلات:** `prompt, endpoint, model`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+with model_server() as origin:
+    result = Client(Config(allow_network=True)).run(&#x27;llm.compatible&#x27;, prompt=&#x27;What is the capital of France?&#x27;, endpoint=origin+&#x27;/v1&#x27;, model=&#x27;reference-smollm&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;openai-compatible-http&quot;,
+  &quot;data&quot;: {
+    &quot;text&quot;: &quot;The capital of France is Paris.&quot;,
+    &quot;model&quot;: &quot;reference-smollm&quot;
+  },
+  &quot;warnings&quot;: [
+    &quot;Protocol compatible with vLLM-like endpoints; no claim that a particular third-party server or cloud model was deployed/tested. Provider terms/costs remain user responsibility.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/llm_compatible.py` من جذر المشروع.
+
+### 61. `iot.modbus.read`
+
+Read bounded holding registers from an approved local gateway
+
+**المتطلبات:** `industrial`. **المدخلات:** `host, address, count`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+with modbus_server() as port:
+    result = Client(Config(allow_network=True)).run(&#x27;iot.modbus.read&#x27;, host=&#x27;127.0.0.1&#x27;, port=port, address=0, count=2)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;pymodbus.tcp-read-only&quot;,
+  &quot;data&quot;: {
+    &quot;address&quot;: 0,
+    &quot;device_id&quot;: 1,
+    &quot;registers&quot;: [
+      10,
+      20
+    ],
+    &quot;rows&quot;: [
+      {
+        &quot;address&quot;: 0,
+        &quot;raw_uint16&quot;: 10
+      },
+      {
+        &quot;address&quot;: 1,
+        &quot;raw_uint16&quot;: 20
+      }
+    ]
+  },
+  &quot;warnings&quot;: [
+    &quot;Raw 16-bit registers; scaling, signedness, byte order and engineering units are device-specific. Local server verification is not physical PLC validation.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/iot_modbus_read.py` من جذر المشروع.
+
+### 62. `document.insights`
+
+Extract text, keywords, dates and an extractive summary from a file
+
+**المتطلبات:** `documents`. **المدخلات:** `document`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = AI(&#x27;حلل هذا الملف واستخرج أهم المعلومات&#x27;, file=DATA/&#x27;note.txt&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;stdlib.text+extractive-statistics&quot;,
+  &quot;data&quot;: {
+    &quot;characters&quot;: 117,
+    &quot;words&quot;: 18,
+    &quot;summary&quot;: &quot;AlFarouq AI helps students use Python. Temperature sensors measure heat. خالد سلمان مؤسس المشروع.&quot;,
+    &quot;keywords&quot;: [
+      [
+        &quot;alfarouq&quot;,
+        1
+      ],
+      [
+        &quot;ai&quot;,
+        1
+      ]
+    ],
+    &quot;dates_found&quot;: [
+      &quot;2026-11-16&quot;
+    ]
+  },
+  &quot;warnings&quot;: [
+    &quot;Text extraction only; scanned PDFs need OCR, formulas are not recalculated, complex layout may be lost.&quot;,
+    &quot;Extractive information only, not legal/clinical interpretation or automatic scanned-PDF OCR.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/document_insights.py` من جذر المشروع.
+
+### 63. `document.search`
+
+Search document passages lexically with source references
+
+**المتطلبات:** `documents`. **المدخلات:** `document, query`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = ai.run(&#x27;document.search&#x27;, document=DATA/&#x27;note.txt&#x27;, query=&#x27;Python&#x27;)
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;stdlib.lexical-tfidf-cosine&quot;,
+  &quot;data&quot;: {
+    &quot;query&quot;: &quot;Python&quot;,
+    &quot;rows&quot;: [
+      {
+        &quot;id&quot;: 0,
+        &quot;source&quot;: &quot;/tmp/tmp55yahpq5/data/note.txt&quot;,
+        &quot;start&quot;: 0,
+        &quot;end&quot;: 117,
+        &quot;text&quot;: &quot;AlFarouq AI helps students use Python. Temperature sensors measure heat.\nخالد سلمان مؤسس المشروع. التاريخ 2026-11-16.&quot;
+      }
+    ]
+  },
+  &quot;warnings&quot;: [
+    &quot;Lexical retrieval, not semantic embeddings. No generated answer was fabricated.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/document_search.py` من جذر المشروع.
+
+### 64. `ai.search`
+
+Solve a bounded unit-cost grid shortest path with A-star
+
+**المتطلبات:** `core/system`. **المدخلات:** `grid, start, goal`.
+
+**نص نُفّذ بنجاح** بعد التهيئة المشتركة:
+
+```python
+result = AI(&#x27;astar&#x27;, grid=[[0,0,0],[0,1,0]], start=[0,0], goal=[1,2])
+print(result.to_dict())
+```
+
+**مقتطف ناتج فعلي للعينة، لا وعد بتطابق النص أو المسارات:**
+
+```json
+{
+  &quot;backend&quot;: &quot;stdlib.A-star-Manhattan&quot;,
+  &quot;data&quot;: {
+    &quot;found&quot;: true,
+    &quot;cost&quot;: 3,
+    &quot;path&quot;: [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        1
+      ]
+    ],
+    &quot;expanded&quot;: 5,
+    &quot;rows&quot;: [
+      {
+        &quot;step&quot;: 0,
+        &quot;row&quot;: 0,
+        &quot;column&quot;: 0
+      },
+      {
+        &quot;step&quot;: 1,
+        &quot;row&quot;: 0,
+        &quot;column&quot;: 1
+      }
+    ]
+  },
+  &quot;warnings&quot;: [
+    &quot;Four-neighbor unit-cost grid exercise, not autonomous navigation or robot safety.&quot;
+  ]
+}
+```
+
+**Terminal:** `python examples/guide/ai_search.py` من جذر المشروع.
+
+
+## النتائج والتصدير والأخطاء
+Result.to_dict يعرض البيانات والمحرك والتحذيرات. export يدعم JSON/CSV/MD/HTML/TXT؛
+هذه الصيغ اختبرت. CSV يصدّر rows إن وجدت وإلا مفاتيح/قيماً؛ HTML يهرب النصوص.
+الكتابة ترفض الملف القائم إلا overwrite=True. أعد تهيئة OUT عند تكرار مثال
+ينشئ ملفاً جديداً. زمن المثال يتضمن التحميل ولا يصلح وحده لمقارنة أداء النماذج.
+Config(verbose=True) يعرض start/done/backend/error type في stderr دون طباعة
+المفاتيح أو المحتوى الخاص. لا ادعاء نسبة تقدم داخل كل نموذج خارجي.
+
+MissingDependency: ثبت extra في المفسر الذي تستعمله. ConsentRequired: لم تمنح
+صلاحية الشبكة/التنزيل/الأجهزة/تشغيل الكود. ValidationError: مدخل ناقص أو غير صالح.
+أخطاء المحرك الأصلية قد تنتقل كذلك. Config.timeout يحد HTTP وبعض أدوات النظام،
+وليس sandbox عاماً أو حداً مضموناً لكل CPU/RAM. code.test يختبر كوداً موثوقاً فقط؛
+-I والمهلة لا تمنعان وصوله إلى الملفات والشبكة. لا تنفذ اقتراح LLM تلقائياً.
+
+## مشاريع تجمع الخدمات
+- طالب NLP: arabic.process للاحتفاظ بالنص المنظف، nlp.train للتصنيف المسمي، ثم
+TextModel.predict. إزالة التكرار لا تمنع تسرب المؤلف/الموضوع/الزمن؛ قيّم تقسيماً
+مناسباً. ISRI اشتقاق تقريبي لا lemmatizer سياقي، وTF-IDF لفظي لا دلالي.
+- مصنع: اجمع industry.sensors ثم industry.control على baseline مستقلة، وفحص
+industry.defects بصورة مرجعية مصطفة، ثم industry.production. لا تساوِ control
+limits مع specification limits، ولا تدّعِ OEE دون مدخلاته. الصيانة مصنف labels
+تاريخي لا عمر متبقٍ أو shutdown آلياً؛ يلزم تقييم مجمّع حسب الآلة والزمن.
+- شركة: sales.forecast يجمع شهوراً مكتملة بصيغة ISO ويتحقق زمنياً. ليس وعد مبيعات
+ولا سببياً. finance.reconcile Decimal لمطابقة الدفاتر لا موافقة تحويل مالي أو
+كشف احتيال مثبت. database.profile يقرأ المخطط والعد دون تعديل قاعدة البيانات.
+- مستشفى: data.group لبيانات مواعيد مجهولة الهوية وزمن الانتظار؛ privacy.redact
+يخفي بريد/هاتف تقريبياً وليس امتثال HIPAA/GDPR أو تعمية كاملة. لا تشخيص أو علاج.
+- مستندات: document.read -&gt; rag.index -&gt; rag.search.semantic -&gt; rag.answer. المصادر
+والإزاحات متاحة، لكن entailment وصحة الاستشهاد غير مضمونين. PDF مصور يحتاج OCR
+غير موصول تلقائياً بكل الصفحات. لا تعتبر جواب النموذج مرجع حقيقة.
+- وكلاء: AgentTeam حتمي وLLMAgent يختار من قائمة آمنة؛ الأدوار تشترك في نموذج
+لا عقول مستقلة. Scheduler ينفذ عند tick ولا يعمل وجهازك مغلق. MQTT ACK ليس
+إثبات فعل جهاز. Serial/Modbus اختبرا بوسيط/خادم محلي وPTY، لا PLC/روبوت مادي.
+
+## سياق أمثلة الاتصالات
+model_server يشغّل LLM حقيقياً عبر بروتوكول مرجعي؛ لا يعني تثبيت vLLM/Ollama.
+broker يحتاج Mosquitto محلياً؛ modbus_server خادم محلي للاختبار. مثال PTY خاص
+بـLinux/POSIX، وعلى Windows تحتاج منفذ COM حقيقياً وبروتوكولاً مصرحاً. لا مسح
+شبكات أو إرسال أوامر أجهزة دون موافقة. API النصية محكومة بمفتاح وقائمة صغيرة؛
+لا يغني هذا عن TLS وحدود موارد ومراقبة وتدقيق أمان إنتاجي.
+
+## إضافة قدرة وتطوير مشروعك
+Capability اسم + handler keyword + required + extra؛ أعد Result، واستورد المحرك
+عند الطلب واحترم الموافقات والحدود. اختبر النجاح والفشل والرخصة والموارد، ثم
+حدّث tests وguide_catalog وشغّل verify_coding_guide قبل إضافة مثال «مختبر».
+حافظ على أسماء الخدمات القديمة وعقود schema_version. راجع دليل المالك لملفات
+المشروع والبناء والإصدار. الدليل الحالي لا يعرض دقة مضمونة أو أفضلية عالمية.
+
+## النشر والتنزيل
+راجع PUBLICATION_GUIDE.ar.md. زرا النشر يطلبان أدوات وحساباً مخولاً وتأكيداً؛
+Trusted Publishing يحتاج إعداد مالك PyPI/GitHub مرة واحدة. لا رفع عام تم هنا.
+Google Drive يحتاج Desktop OAuth من صاحب الحساب؛ التخطيط اختبر دون ربط حسابك.
+AI Drive مختلف. لا رابط أو سكربت يلغي سياسة الاشتراك؛ نسخة المشروع صغيرة،
+والأوزان اختيارية من مصادرها. الرخصة الحالية Apache-2.0 مع نسبة العمل لخالد
+سلمان؛ الصورة والهوية والأطر والأوزان تحت شروطها المستقلة.
+</code></pre>

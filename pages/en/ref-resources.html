@@ -1,0 +1,37 @@
+<h1>resources.py</h1><pre><code># Copyright (c) 2026 Khalid Salman. SPDX-License-Identifier: Apache-2.0
+&quot;&quot;&quot;Dependency-free resource inspection and explicitly approximate model planning.&quot;&quot;&quot;
+from pathlib import Path
+import math,os,platform,shutil,subprocess,sys
+from .core import Result,ValidationError
+
+
+def environment():
+    memory=None
+    try:memory=os.sysconf(&#x27;SC_PAGE_SIZE&#x27;)*os.sysconf(&#x27;SC_PHYS_PAGES&#x27;)
+    except (ValueError,OSError,AttributeError):pass
+    for f in (&#x27;/sys/fs/cgroup/memory.max&#x27;,&#x27;/sys/fs/cgroup/memory/memory.limit_in_bytes&#x27;):
+        try:
+            value=int(Path(f).read_text().strip())
+            if value&gt;0:memory=min(memory,value) if memory else value
+        except (OSError,ValueError):pass
+    gpu=[];exe=shutil.which(&#x27;nvidia-smi&#x27;)
+    if exe:
+        try:
+            p=subprocess.run([exe,&#x27;--query-gpu=memory.total,memory.free&#x27;,&#x27;--format=csv,noheader,nounits&#x27;],capture_output=True,text=True,timeout=5,shell=False)
+            if p.returncode==0:
+                for line in p.stdout.splitlines():
+                    total,free=map(float,line.split(&#x27;,&#x27;));gpu.append({&#x27;total_gib&#x27;:round(total/1024,3),&#x27;free_gib&#x27;:round(free/1024,3)})
+        except (OSError,ValueError,subprocess.TimeoutExpired):pass
+    kind=&#x27;colab&#x27; if &#x27;COLAB_RELEASE_TAG&#x27; in os.environ or &#x27;COLAB_GPU&#x27; in os.environ else &#x27;kaggle&#x27; if &#x27;KAGGLE_KERNEL_RUN_TYPE&#x27; in os.environ else &#x27;codespaces&#x27; if os.environ.get(&#x27;CODESPACES&#x27;)==&#x27;true&#x27; else &#x27;huggingface-space&#x27; if &#x27;SPACE_ID&#x27; in os.environ else &#x27;local-or-unspecified&#x27;
+    return {&#x27;python&#x27;:sys.version.split()[0],&#x27;system&#x27;:platform.system(),&#x27;machine&#x27;:platform.machine(),&#x27;logical_cpus&#x27;:os.cpu_count(),&#x27;ram_limit_gib&#x27;:round(memory/1024**3,3) if memory else None,&#x27;nvidia_gpus&#x27;:gpu,&#x27;environment_hint&#x27;:kind,&#x27;note&#x27;:&#x27;Environment hints are not platform validation. RAM limit is not current free RAM; nvidia-smi availability does not prove framework compatibility.&#x27;}
+
+
+def model_plan(parameters_billion,*,precision_bits=16):
+    if isinstance(parameters_billion,bool) or not isinstance(parameters_billion,(int,float)) or not math.isfinite(parameters_billion) or parameters_billion&lt;=0 or precision_bits not in (4,8,16,32):raise ValidationError(&#x27;Positive finite parameter billions and precision_bits in 4/8/16/32 required&#x27;)
+    info=environment();weight_gib=parameters_billion*1_000_000_000*precision_bits/8/1024**3
+    estimate=weight_gib*1.35
+    best_gpu=max((g[&#x27;free_gib&#x27;] for g in info[&#x27;nvidia_gpus&#x27;]),default=0)
+    ram=info[&#x27;ram_limit_gib&#x27;] or 0
+    recommendation=&#x27;review-local-gpu-fit&#x27; if best_gpu&gt;=estimate else &#x27;review-local-cpu-fit&#x27; if ram&gt;=estimate else &#x27;use-larger-host-or-compatible-endpoint&#x27;
+    return Result(&#x27;resources.plan&#x27;,{&#x27;resources&#x27;:info,&#x27;weight_only_gib&#x27;:round(weight_gib,3),&#x27;illustrative_runtime_gib&#x27;:round(estimate,3),&#x27;recommendation&#x27;:recommendation},&#x27;stdlib.resource-estimate&#x27;,[&#x27;Rough weight-size heuristic, NOT a fit guarantee. KV cache, context length, batch size, architecture, framework, quantization kernels and temporary buffers are not fully modeled. No download/allocation/quantization/offload is performed.&#x27;])
+</code></pre>

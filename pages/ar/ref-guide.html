@@ -1,0 +1,186 @@
+<h1>guide.md</h1><pre><code>&gt; هذا المحتوى محفوظ من 0.1.0. الحالة الحالية في [كتاب 0.2](handbook-0.2.md) و[مصفوفة 0.2](capabilities-0.2.md).
+
+# دليل الاستخدام العربي
+[الرئيسية](../../README.ar.md) · [القدرات](capabilities.md) · [English](../en/guide.md)
+
+## 1. ماذا تثبّت ولماذا
+تحتاج النواة Python 3.10 أو أحدث، وقد جرى الاختبار المحلي على Python 3.12/Linux
+فقط. توافق الأنظمة والإصدارات الأخرى مستهدف بقالب CI، وليس اختباراً منفذاً هنا.
+أنشئ بيئة افتراضية، فعّلها، ثم ثبّت من مجلد المشروع: `python -m pip install .`.
+للتطوير استخدم `python -m pip install -e &#x27;.[dev]&#x27;`. يمكن تثبيت ملف wheel من dist
+بدلاً من المجلد. البناء قد يحتاج اتصالاً لتنزيل setuptools، رغم خلو النواة من
+اعتماديات التشغيل. لا تتضمن الحزمة نماذج ولا أدوات خارجية مركبة مسبقاً.
+
+| الحاجة | التثبيت من جذر المشروع | المحرك |
+|---|---|---|
+| بيانات وتنبؤ جدولي | `python -m pip install &#x27;.[ml]&#x27;` | scikit-learn + pandas |
+| وجوه وحركة | `python -m pip install &#x27;.[vision]&#x27;` | OpenCV 4.x |
+| PDF/Word/Excel | `python -m pip install &#x27;.[documents]&#x27;` | pypdf / python-docx / openpyxl |
+| تفريغ صوتي | `python -m pip install &#x27;.[speech]&#x27;` | faster-whisper، أوزان منفصلة |
+| بحث دلالي | `python -m pip install &#x27;.[semantic]&#x27;` | SentenceTransformers، أوزان منفصلة |
+| كشف أشياء عام | `python -m pip install &#x27;.[objects]&#x27;` | Transformers + PyTorch، أوزان منفصلة |
+| حفظ نموذج | `python -m pip install &#x27;.[persistence]&#x27;` | skops؛ حفظ فقط في هذا الإصدار |
+
+الميزانية النقدية صفر من ناحية عدم إلزام خدمة مدفوعة؛ العتاد والكهرباء والإنترنت
+والتخزين ليست مجانية بالضرورة. لا توجد ذاكرة RAM واحدة تناسب كل النماذج.
+ابدأ بالنواة والبيانات الصغيرة، ثم راجع بطاقة النموذج وحجمه وموارد جهازك.
+لا تختَر أكبر نموذج لمجرد أنه أكبر؛ قوته تقاس بجودة مهمتك وقيود الجهاز والترخيص.
+
+## 2. ثلاثة مستويات للتحكم
+```python
+from alfarouqai import AI, Client
+# مبتدئ: وصف قصير ضمن مهام الموجه المدعومة
+r = AI(&#x27;حلل هذا النص&#x27;, text=&#x27;Python مفيدة. الذكاء الاصطناعي يساعد الطلاب.&#x27;)
+print(r.data[&#x27;keywords&#x27;])
+# مطور: قدرة صريحة لا تعتمد على فهم الطلب
+client = Client()
+r = client.run(&#x27;data.profile&#x27;, data=&#x27;examples/data/students.csv&#x27;)
+# باحث: خطة تراجعها قبل تشغيل أي محرك
+print(client.plan(&#x27;أنشئ نموذج للتنبؤ&#x27;, data=&#x27;examples/data/students.csv&#x27;))
+```
+`AI` دالة تعيد Result، و`Client` يحتفظ بالإعدادات والسجل بين الاستدعاءات.
+الموجّه حتمي ثنائي اللغة ومحدود، لا يدّعي فهم كل وصف طبيعي. إذا كانت المهمة
+ملتبسة يطلب استدعاءً صريحاً، وإذا نقص الهدف أو نوع التدريب يتوقف برسالة واضحة.
+لا يثبّت شيئاً ولا ينزل نموذجاً نتيجة استدعاء AI.
+
+## 3. تدريب وتنبؤ حقيقيان
+```python
+from alfarouqai import Client
+model = Client().train(
+    data=&#x27;your-training.csv&#x27;,
+    target=&#x27;label&#x27;,
+    problem=&#x27;classification&#x27;,  # أو regression
+    seed=42,
+)
+print(model.report.data[&#x27;metrics&#x27;])
+# يجب أن تطابق الأعمدة جميع الميزات، دون target
+pred = model.predict([{&#x27;feature1&#x27;: 1.5, &#x27;feature2&#x27;: &#x27;category&#x27;}])
+pred.export(&#x27;predictions.csv&#x27;)
+```
+المثال أعلاه قالب لملفك، وليس ملف البيانات المرفق. المثال القابل للتشغيل مباشرة:
+`python examples/02_machine_learning.py`. يفصل التدريب والاختبار قبل تعلم
+التعويض والترميز والتحجيم، ويحذف عمود الهدف، ويقبل فئات جديدة عند التنبؤ.
+الميزات العددية تُستنتج من التدريب فقط. يدعم بيانات جدولية عددية وفئوية، لا صوراً
+ولا نصوصاً خاماً كتدريب NLP. يرفض أقل من 12 صفاً والتسميات الناقصة.
+يلزم تصنيف بفئتين على الأقل وصفين لكل فئة وإمكان تكوين تقسيم طبقي صالح.
+النتائج: Accuracy وF1 للتصنيف، MAE وR² للانحدار. التقسيم عشوائي 75/25 افتراضياً
+ولا يناسب السلاسل الزمنية أو المرضى المتكررين أو البيانات المجمعة دون تعديل.
+افحص تسرب المعلومات: لا تستخدم أعمدة مشتقة من النتيجة أو مكررات عبر التقسيم.
+النتيجة المرتفعة على البيانات التعليمية المصطنعة ليست دليلاً على تعميم حقيقي.
+
+`Client.run(&#x27;ml.train&#x27;, ...)` يعيد تقريراً فقط؛ `Client.train(...)` يعيد النموذج
+القابل للتنبؤ. `model.save(&#x27;model.skops&#x27;, consent=True)` يحتاج إضافة persistence،
+ولم يُختبر حفظه هنا؛ لا توجد واجهة تحميل نموذج في هذا الإصدار. لا نستخدم pickle.
+
+## 4. الصور والفيديو والصوت
+```python
+client.run(&#x27;image.analyze&#x27;, image=&#x27;photo.jpg&#x27;)
+client.run(&#x27;video.motion&#x27;, video=&#x27;clip.avi&#x27;, max_frames=100, min_area=300)
+client.run(&#x27;audio.info&#x27;, audio=&#x27;recording.wav&#x27;)
+```
+الصور: أبعاد ومتوسط ألوان وكشف وجوه أمامية تقليدي، لا تعرف هوية.
+الفيديو: فرق إطارات ومناطق حركة محدودة بميزانية، لا أسماء أشياء ولا تتبع هوية
+ولا فهم سلوك. يتوقف بعد 300 إطار افتراضياً ويصرّح بالاقتطاع. ترميزات الفيديو
+مرهونة ببناء OpenCV في جهازك. audio.info يقبل PCM WAV فقط ولا يفرغ الكلام.
+
+```python
+client.run(&#x27;image.objects&#x27;, image=&#x27;photo.jpg&#x27;, model_path=&#x27;/local/reviewed/detector&#x27;)
+client.run(&#x27;speech.transcribe&#x27;, audio=&#x27;speech.wav&#x27;, model_path=&#x27;/local/whisper-ct2&#x27;, language=&#x27;ar&#x27;)
+```
+هذان موصلان برمجيان لم يختبرا استدلالاً فعلياً هنا. لا أوزان مرفقة.
+يتطلب الكشف نموذج Transformers محلياً متوافقاً مع object-detection وبصيغة
+safetensors؛ `trust_remote_code=False` دائماً. لا يتم تنزيله تلقائياً.
+يتطلب الصوت نموذج Whisper محولاً إلى CTranslate2؛ التنفيذ CPU/int8، والتنزيل
+ممنوع ما لم تمنح allow_model_download صراحة. راجع ترخيص كل وزن وبياناته أولاً.
+
+## 5. المستندات والاسترجاع
+```python
+from alfarouqai import Client, KnowledgeBase
+client = Client()
+doc = client.run(&#x27;document.read&#x27;, document=&#x27;examples/data/knowledge.txt&#x27;)
+kb = KnowledgeBase(chunk_size=800, overlap=100)
+kb.add(doc.data[&#x27;text&#x27;], source=&#x27;knowledge.txt&#x27;)
+hits = kb.search(&#x27;خالد سلمان&#x27;, k=3)
+print(hits.data[&#x27;rows&#x27;])
+kb.save(&#x27;knowledge.json&#x27;)
+restored = KnowledgeBase.load(&#x27;knowledge.json&#x27;)
+```
+استرجاع TF-IDF/تشابه جيب تمام بالكلمات، يدعم حروف العربية ولا يفهم المرادفات
+دلالياً. النتائج تحمل المصدر وبداية ونهاية المقطع، ولا تختلق إجابات.
+للبحث الدلالي: `SemanticIndex(&#x27;/local/reviewed/embedding-model&#x27;)` ثم add/search.
+الموصل الدلالي يتطلب أوزاناً محلية ولم يختبر استدلالاً هنا. RAG التوليدي الكامل
+يحتاج تأليف سياق موثّق ثم نموذجاً محلياً؛ لم يُضمّن ادعاء بدقة الإجابة.
+PDF المصور يحتاج OCR غير موجود بعد. DOCX جداول وفقرات، XLSX قيم مخزنة لا
+إعادة حساب صيغ. لا تحافظ عملية الاستخراج على كل تنسيق المستند.
+
+## 6. الأكواد والمشاريع والأمن والمستشعرات
+```python
+client.run(&#x27;code.analyze&#x27;, path=&#x27;src/alfarouqai&#x27;)
+client.run(&#x27;code.analyze&#x27;, code=&#x27;import os\nos.system(command)\n&#x27;)
+client.run(&#x27;security.logs&#x27;, path=&#x27;examples/data/auth.log&#x27;)
+client.run(&#x27;iot.analyze&#x27;, data=&#x27;examples/data/sensors.csv&#x27;, column=&#x27;temperature&#x27;, threshold=3)
+```
+AST يحلل الاستيرادات والدوال والفئات وبعض المخاطر النمطية دون تشغيل الكود.
+لا يصحح الكود تلقائياً ولا يختبر مشروعاً مجهولاً، ولا يغني عن مراجعة أمنية.
+سجلات الأمن: فشل مصادقة فقط، لا ماسح شبكات ولا كشف تهديد شامل.
+IoT: قيم مسجلة في CSV وz-score، لا اتصال MQTT ولا حساس فعلي ولا محركات.
+توجد حدود للملفات والصفوف؛ للملفات العدائية استخدم عزلاً مستقلاً على مستوى النظام.
+
+## 7. الوكلاء: تنفيذ حقيقي محدود وواضح
+```python
+from alfarouqai import AgentTeam, Step, Ref
+team = AgentTeam(workers=2)
+r = team.run([
+    Step(&#x27;read&#x27;, &#x27;document.read&#x27;, {&#x27;document&#x27;:&#x27;examples/data/knowledge.txt&#x27;}, agent=&#x27;reader&#x27;),
+    Step(&#x27;summarize&#x27;, &#x27;text.analyze&#x27;, {&#x27;text&#x27;:Ref(&#x27;read&#x27;,&#x27;text&#x27;)}, agent=&#x27;summarizer&#x27;),
+])
+print(r.data[&#x27;trace&#x27;])
+```
+المخطط يتحقق من DAG والميزانية وقائمة الأدوات، ثم يشغل التخصصات، ويُمرر نتائج
+حقيقية بالمراجع، ويراجع بنية النتيجة. لا يحلل Ref ككود. تُنفذ المستويات المستقلة
+بالتوازي عند workers&gt;1، وتفشل المهام عند الخطأ دون نجاح وهمي أو إعادة غير منضبطة.
+المراجع لا يثبت صحة النتائج دلالياً؛ هذا ليس نقاشاً بين نماذج لغوية مستقلة.
+LLM محظور في قائمة الفريق الافتراضية. فتح أداة صراحة لا يلغي سياسة الشبكة.
+
+## 8. النموذج اللغوي المحلي وVS Code
+```python
+from alfarouqai import Client, Config
+client = Client(Config(model=&#x27;YOUR_LOCAL_MODEL&#x27;, allow_network=True))
+r = client.run(&#x27;llm.chat&#x27;, prompt=&#x27;اشرح التعلم الآلي&#x27;)
+print(r.data[&#x27;text&#x27;])
+```
+ثبت Ollama خارج المشروع، راجع ترخيص نموذجك ونزّله بإرادتك، وشغله محلياً أولاً.
+المكتبة لا تسحبه ولا توفر اشتراكاً. الشبكة ممنوعة افتراضياً حتى loopback.
+للخادم البعيد يلزم allow_remote=True وHTTPS أيضاً. لا ترسل بيانات خاصة لخادم
+غير موثوق. قد يوجه خادم محلي إلى نموذج سحابي باسم مستعار؛ راجع إعدادات Ollama.
+موصل الصور في llm.chat يحتاج نموذجاً بصرياً متوافقاً ولا يثبت أن كل LLM بصري.
+
+في VS Code افتح مجلد AlFarouqAI، وثبّت إضافة Python الرسمية، واختر مفسر .venv
+من Python: Select Interpreter، ثم شغّل المثال أو ملف الإعداد في .vscode.
+المكتبة تعمل مع Python العادي وJupyter؛ لا توجد إضافة VS Code خاصة بالمشروع.
+
+## 9. الإعدادات والتصدير والأخطاء
+```python
+from alfarouqai import Config, Client, AlFarouqError
+config = Config(max_input_bytes=5_000_000, max_video_frames=100)
+config.save(&#x27;my-config.json&#x27;)  # يرفض استبدال ملف قائم
+try:
+    result = Client(Config.load(&#x27;my-config.json&#x27;)).run(&#x27;text.analyze&#x27;, text=&#x27;مرحبا&#x27;)
+    result.export(&#x27;report.html&#x27;)
+except AlFarouqError as error:
+    print(type(error).__name__, str(error))
+```
+JSON/CSV/MD/HTML/TXT مدعومة. التصدير ينشئ ملفاً جديداً ولا يستبدل إلا overwrite=True.
+CSV يصدر data.rows إذا توفرت، وإلا مفاتيح/قيم؛ يقي قيم الصيغ قدر الإمكان.
+HTML يهرب النصوص. أخطاء نقص الاعتماديات أو الموارد أو الموافقة صريحة.
+Config.timeout خاص بطلب HTTP، وليس مهلة عامة توقف محركات CPU أو الوكلاء.
+
+## 10. مدير الاعتماديات
+`alfarouq doctor` يفحص وجود الحزم، لا يثبت توافق جميع الإصدارات.
+`alfarouq install-extra vision --environment .alfarouq-env` يعرض الخطة فقط.
+إضافة `--yes` تمنح موافقة لتنزيل حزم PyPI في بيئة مخصصة جديدة/مُدارة، لا بيئة
+المستخدم الحالية. يلزم بعدها تثبيت المكتبة في تلك البيئة واختيار مفسرها، كما
+تشرح الرسالة الناتجة. لا يصبح الكود الحالي قادراً على استيراد حزم بيئة أخرى
+بطريقة سحرية. الاعتماديات والأوزان عمليتان منفصلتان. مسار النجاح الشبكي للمثبت
+لم يُختبر آلياً هنا؛ اختبرت حواجز الموافقة ومنع البيئات غير المُدارة.
+</code></pre>

@@ -1,0 +1,5 @@
+<h1>Models</h1><pre><code>from alfarouqai import AI, Config, prepare_model, model_plan
+print(model_plan(7, precision_bits=16).to_dict())
+cfg = Config(allow_network=True, allow_model_download=True)
+prepare_model(&quot;smollm2-135m&quot;, config=cfg)
+print(AI(&quot;Explain Python&quot;, model=&quot;smollm2-135m&quot;, device=&quot;auto&quot;, config=cfg).data)</code></pre><p>Weights are not shipped. SmolLM2, MiniLM, Whisper, MobileNet, SSDlite, LRASPP were exercised previously. <code>device="auto"</code> is not a memory guarantee; model_plan omits some KV and runtime overhead. Use smaller weights or a suitable explicit server.</p><a href="/en/sources">Source &amp; docs</a>

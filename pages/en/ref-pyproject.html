@@ -1,0 +1,65 @@
+<h1>pyproject.toml</h1><pre><code>[build-system]
+requires = [&quot;setuptools&gt;=77.0.3&quot;, &quot;wheel&quot;]
+build-backend = &quot;setuptools.build_meta&quot;
+
+[project]
+name = &quot;alfarouqai&quot;
+version = &quot;0.3.0a1&quot;
+description = &quot;Local-first, lightweight unified AI tools and bounded agent workflows&quot;
+readme = &quot;README.md&quot;
+requires-python = &quot;&gt;=3.10&quot;
+license = &quot;Apache-2.0&quot;
+license-files = [&quot;LICENSE&quot;, &quot;NOTICE&quot;, &quot;THIRD_PARTY_NOTICES.md&quot;]
+authors = [{name=&quot;Khalid Salman&quot;, email=&quot;khalidsalman7140@gmail.com&quot;}]
+keywords = [&quot;ai&quot;, &quot;local-first&quot;, &quot;arabic&quot;, &quot;agents&quot;, &quot;machine-learning&quot;]
+classifiers = [
+  &quot;Development Status :: 3 - Alpha&quot;,
+  &quot;Programming Language :: Python :: 3&quot;,
+  &quot;Programming Language :: Python :: 3.10&quot;,
+  &quot;Programming Language :: Python :: 3.11&quot;,
+  &quot;Programming Language :: Python :: 3.12&quot;,
+  &quot;Programming Language :: Python :: 3.13&quot;,
+  &quot;Intended Audience :: Developers&quot;,
+  &quot;Intended Audience :: Education&quot;,
+  &quot;Natural Language :: Arabic&quot;,
+  &quot;Natural Language :: English&quot;,
+]
+dependencies = []
+
+[project.optional-dependencies]
+ml = [&quot;scikit-learn&gt;=1.5,&lt;2&quot;, &quot;pandas&gt;=2.2,&lt;4&quot;]
+vision = [&quot;opencv-python-headless&gt;=4.10,&lt;5&quot;]
+documents = [&quot;pypdf&gt;=5,&lt;7&quot;, &quot;python-docx&gt;=1.1,&lt;2&quot;, &quot;openpyxl&gt;=3.1,&lt;4&quot;]
+speech = [&quot;faster-whisper&gt;=1.1,&lt;2&quot;, &quot;av&gt;=11,&lt;16&quot;]
+semantic = [&quot;sentence-transformers&gt;=3,&lt;6&quot;]
+objects = [&quot;transformers&gt;=4.45,&lt;6&quot;, &quot;torch&gt;=2.5,&lt;3&quot;, &quot;Pillow&gt;=10.4,&lt;14&quot;, &quot;safetensors&gt;=0.4,&lt;1&quot;]
+persistence = [&quot;skops&gt;=0.11,&lt;1&quot;]
+local = [&quot;transformers&gt;=4.46,&lt;5&quot;, &quot;torch&gt;=2.6,&lt;3&quot;, &quot;safetensors&gt;=0.4,&lt;1&quot;]
+torchvision = [&quot;torch&gt;=2.6,&lt;3&quot;, &quot;torchvision&gt;=0.21,&lt;1&quot;, &quot;Pillow&gt;=10.4,&lt;14&quot;]
+deep = [&quot;torch&gt;=2.6,&lt;3&quot;, &quot;safetensors&gt;=0.4,&lt;1&quot;, &quot;scikit-learn&gt;=1.5,&lt;2&quot;, &quot;pandas&gt;=2.2,&lt;4&quot;]
+vector = [&quot;sentence-transformers&gt;=3.3,&lt;6&quot;, &quot;faiss-cpu&gt;=1.8,&lt;2&quot;]
+iot = [&quot;pyserial&gt;=3.5,&lt;4&quot;, &quot;paho-mqtt&gt;=2,&lt;3&quot;]
+diffusion = [&quot;diffusers&gt;=0.31,&lt;1&quot;, &quot;transformers&gt;=4.46,&lt;5&quot;, &quot;torch&gt;=2.6,&lt;3&quot;, &quot;accelerate&gt;=1,&lt;2&quot;, &quot;safetensors&gt;=0.4,&lt;1&quot;, &quot;imageio-ffmpeg&gt;=0.5,&lt;1&quot;]
+nlp = [&quot;nltk&gt;=3.9,&lt;4&quot;, &quot;scikit-learn&gt;=1.5,&lt;2&quot;]
+api = [&quot;fastapi&gt;=0.115,&lt;1&quot;, &quot;uvicorn&gt;=0.30,&lt;1&quot;, &quot;httpx&gt;=0.27,&lt;1&quot;]
+onnx = [&quot;onnx&gt;=1.17,&lt;2&quot;, &quot;onnxruntime&gt;=1.20,&lt;2&quot;]
+tensorflow = [&quot;tensorflow-cpu&gt;=2.20,&lt;3&quot;]
+industrial = [&quot;pymodbus&gt;=3.11,&lt;4&quot;]
+gdrive = [&quot;google-api-python-client&gt;=2,&lt;3&quot;, &quot;google-auth-oauthlib&gt;=1,&lt;2&quot;]
+dev = [&quot;pytest&gt;=8,&lt;10&quot;, &quot;build&gt;=1.2,&lt;2&quot;, &quot;twine&gt;=6,&lt;7&quot;]
+
+[project.scripts]
+alfarouq = &quot;alfarouqai.cli:main&quot;
+
+[tool.setuptools.packages.find]
+where = [&quot;src&quot;]
+
+[tool.setuptools.package-data]
+alfarouqai = [&quot;py.typed&quot;]
+
+[tool.pytest.ini_options]
+testpaths = [&quot;tests&quot;]
+pythonpath = [&quot;src&quot;]
+addopts = &quot;-ra&quot;
+markers = [&quot;model: actual pretrained weights needed, run with ALFAROUQ_RUN_MODELS=1&quot;, &quot;system: installed external executable or OS transport needed&quot;, &quot;optional: requires an optional dependency&quot;, &quot;contract: transport contract without real model inference&quot;]
+</code></pre>

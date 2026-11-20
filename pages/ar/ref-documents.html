@@ -1,0 +1,166 @@
+<h1>documents.py</h1><pre><code># Copyright (c) 2026 Khalid Salman. SPDX-License-Identifier: Apache-2.0
+&quot;&quot;&quot;Text extraction, lexical retrieval and optional local semantic retrieval.&quot;&quot;&quot;
+from __future__ import annotations
+import json
+import math
+import re
+import zipfile
+from collections import Counter
+from pathlib import Path
+from .core import Result, ValidationError, require, input_file, atomic_write, ConsentRequired, fingerprint
+from .local import tokens
+
+
+def document_read(*, document, config, **kwargs):
+    p = input_file(document, config)
+    ext = p.suffix.lower()
+    rows, text = [], &#x27;&#x27;
+    if ext in (&#x27;.docx&#x27;, &#x27;.xlsx&#x27;):
+        try:
+            with zipfile.ZipFile(p) as archive:
+                if sum(info.file_size for info in archive.infolist()) &gt; config.max_input_bytes * 5:
+                    raise ValidationError(&#x27;Office archive expansion budget exceeded&#x27;)
+        except zipfile.BadZipFile as exc:
+            raise ValidationError(&#x27;Invalid Office ZIP container&#x27;) from exc
+    if ext in (&#x27;.txt&#x27;, &#x27;.md&#x27;, &#x27;.csv&#x27;, &#x27;.json&#x27;, &#x27;.py&#x27;, &#x27;.log&#x27;):
+        text = p.read_text(encoding=&#x27;utf-8-sig&#x27;)
+        backend = &#x27;stdlib.text&#x27;
+    elif ext == &#x27;.pdf&#x27;:
+        pdf = require(&#x27;pypdf&#x27;, &#x27;documents&#x27;)
+        reader = pdf.PdfReader(str(p))
+        if reader.is_encrypted:
+            raise ValidationError(&#x27;Encrypted PDF must be unlocked outside this adapter&#x27;)
+        if len(reader.pages) &gt; 500:
+            raise ValidationError(&#x27;PDF page limit is 500&#x27;)
+        total = 0
+        for i, page in enumerate(reader.pages, 1):
+            t = page.extract_text() or &#x27;&#x27;
+            total += len(t.encode())
+            if total &gt; config.max_input_bytes:
+                raise ValidationError(&#x27;Extracted text exceeds byte budget&#x27;)
+            rows.append({&#x27;page&#x27;: i, &#x27;text&#x27;: t})
+        text = &#x27;\n&#x27;.join(r[&#x27;text&#x27;] for r in rows)
+        backend = &#x27;pypdf&#x27;
+    elif ext == &#x27;.docx&#x27;:
+        docx = require(&#x27;docx&#x27;, &#x27;documents&#x27;)
+        doc = docx.Document(str(p))
+        parts = [para.text for para in doc.paragraphs]
+        parts += [&#x27;\t&#x27;.join(c.text for c in row.cells) for table in doc.tables for row in table.rows]
+        text, backend = &#x27;\n&#x27;.join(parts), &#x27;python-docx&#x27;
+    elif ext == &#x27;.xlsx&#x27;:
+        xl = require(&#x27;openpyxl&#x27;, &#x27;documents&#x27;)
+        book = xl.load_workbook(str(p), read_only=True, data_only=True)
+        total_cells = 0
+        try:
+            for sheet in book:
+                for row in sheet.iter_rows(values_only=True):
+                    total_cells += len(row)
+                    if len(rows) &gt;= config.max_rows or total_cells &gt; 1_000_000:
+                        raise ValidationError(&#x27;Spreadsheet row/cell limit exceeded&#x27;)
+                    rows.append({&#x27;sheet&#x27;: sheet.title, &#x27;values&#x27;: [str(c) if c is not None else &#x27;&#x27; for c in row]})
+        finally:
+            book.close()
+        text, backend = &#x27;\n&#x27;.join(&#x27;\t&#x27;.join(r[&#x27;values&#x27;]) for r in rows), &#x27;openpyxl&#x27;
+    else:
+        raise ValidationError(&#x27;Supported inputs: txt md csv json py log pdf docx xlsx&#x27;)
+    if len(text.encode()) &gt; config.max_input_bytes:
+        raise ValidationError(&#x27;Extracted text exceeds budget&#x27;)
+    return Result(&#x27;document.read&#x27;, {&#x27;text&#x27;: text, &#x27;characters&#x27;: len(text), &#x27;rows&#x27;: rows}, backend, [&#x27;Text extraction only; scanned PDFs need OCR, formulas are not recalculated, complex layout may be lost.&#x27;], {&#x27;input_sha256&#x27;: fingerprint(p)})
+
+
+class KnowledgeBase:
+    &quot;&quot;&quot;Bounded lexical TF-IDF/cosine search. Stored documents are data, not commands.&quot;&quot;&quot;
+    def __init__(self, *, chunk_size=800, overlap=100, max_characters=5_000_000):
+        if chunk_size &lt; 40 or not 0 &lt;= overlap &lt; chunk_size:
+            raise ValidationError(&#x27;chunk_size &gt;=40 and 0 &lt;= overlap &lt; chunk_size required&#x27;)
+        self.chunk_size, self.overlap = chunk_size, overlap
+        self.max_characters = max_characters
+        self.chunks = []
+
+    def add(self, text, *, source=&#x27;inline&#x27;):
+        if not isinstance(text, str) or len(text) + sum(len(x[&#x27;text&#x27;]) for x in self.chunks) &gt; self.max_characters:
+            raise ValidationError(&#x27;Knowledge base character budget exceeded&#x27;)
+        if not text.strip():
+            raise ValidationError(&#x27;Cannot index empty text&#x27;)
+        count = 0
+        for start in range(0, len(text), self.chunk_size - self.overlap):
+            content = text[start:start+self.chunk_size]
+            self.chunks.append({&#x27;id&#x27;: len(self.chunks), &#x27;source&#x27;: str(source), &#x27;start&#x27;: start, &#x27;end&#x27;: start + len(content), &#x27;text&#x27;: content})
+            count += 1
+            if start + self.chunk_size &gt;= len(text):
+                break
+        return count
+
+    def search(self, query, *, k=4):
+        if not query.strip() or not isinstance(k, int) or k &lt; 1 or k &gt; 100:
+            raise ValidationError(&#x27;Nonempty query and 1 &lt;= k &lt;= 100 required&#x27;)
+        counts = [Counter(tokens(c[&#x27;text&#x27;])) for c in self.chunks]
+        query_counts = Counter(tokens(query))
+        n = len(counts)
+        vocab = set(query_counts)
+        for cnt in counts:
+            vocab.update(cnt)
+        idf = {t: math.log((1+n)/(1+sum(t in c for c in counts)))+1 for t in vocab}
+        def vec(c):
+            raw = {t: (1+math.log(v))*idf[t] for t, v in c.items()}
+            norm = math.sqrt(sum(v*v for v in raw.values())) or 1
+            return {t: v/norm for t, v in raw.items()}
+        q = vec(query_counts)
+        ranked = []
+        for chunk, cnt in zip(self.chunks, counts):
+            v = vec(cnt)
+            score = sum(value*v.get(t, 0) for t, value in q.items())
+            if score &gt; 0:
+                ranked.append({**chunk, &#x27;score&#x27;: score})
+        ranked.sort(key=lambda r: (-r[&#x27;score&#x27;], r[&#x27;id&#x27;]))
+        return Result(&#x27;rag.search&#x27;, {&#x27;query&#x27;: query, &#x27;rows&#x27;: ranked[:k]}, &#x27;stdlib.lexical-tfidf-cosine&#x27;, [&#x27;Lexical retrieval, not semantic embeddings. No generated answer was fabricated.&#x27;])
+
+    def save(self, path):
+        return atomic_write(path, json.dumps({&#x27;format&#x27;: &#x27;alfarouq.lexical.v1&#x27;, &#x27;chunk_size&#x27;: self.chunk_size, &#x27;overlap&#x27;: self.overlap, &#x27;chunks&#x27;: self.chunks}, ensure_ascii=False))
+
+    @classmethod
+    def load(cls, path, *, config=None):
+        from .core import Config
+        p = input_file(path, config or Config())
+        data = json.loads(p.read_text(encoding=&#x27;utf-8&#x27;))
+        if data.get(&#x27;format&#x27;) != &#x27;alfarouq.lexical.v1&#x27;:
+            raise ValidationError(&#x27;Unsupported knowledge base format&#x27;)
+        obj = cls(chunk_size=data[&#x27;chunk_size&#x27;], overlap=data[&#x27;overlap&#x27;])
+        chunks = data.get(&#x27;chunks&#x27;)
+        if not isinstance(chunks, list) or len(chunks) &gt; 100_000:
+            raise ValidationError(&#x27;Invalid chunks&#x27;)
+        if any(not isinstance(c, dict) or not isinstance(c.get(&#x27;text&#x27;), str) or not {&#x27;id&#x27;, &#x27;source&#x27;, &#x27;start&#x27;, &#x27;end&#x27;} &lt;= c.keys() for c in chunks):
+            raise ValidationError(&#x27;Invalid chunk schema&#x27;)
+        if sum(len(c[&#x27;text&#x27;]) for c in chunks) &gt; obj.max_characters:
+            raise ValidationError(&#x27;Knowledge base exceeds budget&#x27;)
+        obj.chunks = chunks
+        return obj
+
+
+class SemanticIndex:
+    &quot;&quot;&quot;Optional CPU embeddings from a reviewed LOCAL SentenceTransformer model.&quot;&quot;&quot;
+    def __init__(self, model_path, *, config=None):
+        from .core import Config
+        self.config = config or Config()
+        if not Path(model_path).is_dir():
+            raise ValidationError(&#x27;SemanticIndex requires a local model directory; no automatic download&#x27;)
+        st = require(&#x27;sentence_transformers&#x27;, &#x27;semantic&#x27;)
+        self.model = st.SentenceTransformer(str(model_path), device=&#x27;cpu&#x27;, local_files_only=True, trust_remote_code=False)
+        self.model_path = str(model_path)
+        self.kb = KnowledgeBase()
+        self.vectors = None
+
+    def add(self, text, *, source=&#x27;inline&#x27;):
+        self.kb.add(text, source=source)
+        self.vectors = self.model.encode([c[&#x27;text&#x27;] for c in self.kb.chunks], normalize_embeddings=True)
+
+    def search(self, query, *, k=4):
+        if not query.strip() or not 1 &lt;= k &lt;= 100:
+            raise ValidationError(&#x27;Nonempty query and 1 &lt;= k &lt;= 100 required&#x27;)
+        if self.vectors is None:
+            return Result(&#x27;rag.semantic&#x27;, {&#x27;rows&#x27;: []}, &#x27;sentence-transformers.local&#x27;)
+        vector = self.model.encode([query], normalize_embeddings=True)[0]
+        scores = self.vectors @ vector
+        best = sorted(range(len(scores)), key=lambda i: -float(scores[i]))[:k]
+        return Result(&#x27;rag.semantic&#x27;, {&#x27;rows&#x27;: [{**self.kb.chunks[i], &#x27;score&#x27;: float(scores[i])} for i in best]}, &#x27;sentence-transformers.local&#x27;, provenance={&#x27;model_path&#x27;: self.model_path})
+</code></pre>

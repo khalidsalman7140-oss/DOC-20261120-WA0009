@@ -1,0 +1,82 @@
+<h1>dependencies.py</h1><pre><code># Copyright (c) 2026 Khalid Salman. SPDX-License-Identifier: Apache-2.0
+&quot;&quot;&quot;Inspect dependencies without importing heavy engines; install only in owned venvs.&quot;&quot;&quot;
+from __future__ import annotations
+import importlib.metadata
+import json
+import subprocess
+import sys
+import venv
+from pathlib import Path
+from .core import ConsentRequired, ValidationError
+
+EXTRAS = {
+    &#x27;ml&#x27;: [&#x27;scikit-learn&gt;=1.5,&lt;2&#x27;, &#x27;pandas&gt;=2.2,&lt;4&#x27;],
+    &#x27;vision&#x27;: [&#x27;opencv-python-headless&gt;=4.10,&lt;5&#x27;],
+    &#x27;documents&#x27;: [&#x27;pypdf&gt;=5,&lt;7&#x27;, &#x27;python-docx&gt;=1.1,&lt;2&#x27;, &#x27;openpyxl&gt;=3.1,&lt;4&#x27;],
+    &#x27;speech&#x27;: [&#x27;faster-whisper&gt;=1.1,&lt;2&#x27;, &#x27;av&gt;=11,&lt;16&#x27;],
+    &#x27;semantic&#x27;: [&#x27;sentence-transformers&gt;=3,&lt;6&#x27;],
+    &#x27;objects&#x27;: [&#x27;transformers&gt;=4.45,&lt;6&#x27;, &#x27;torch&gt;=2.5,&lt;3&#x27;, &#x27;Pillow&gt;=10.4,&lt;14&#x27;, &#x27;safetensors&gt;=0.4,&lt;1&#x27;],
+    &#x27;persistence&#x27;: [&#x27;skops&gt;=0.11,&lt;1&#x27;],
+    &#x27;local&#x27;: [&#x27;transformers&gt;=4.46,&lt;5&#x27;, &#x27;torch&gt;=2.6,&lt;3&#x27;, &#x27;safetensors&gt;=0.4,&lt;1&#x27;],
+    &#x27;torchvision&#x27;: [&#x27;torch&gt;=2.6,&lt;3&#x27;, &#x27;torchvision&gt;=0.21,&lt;1&#x27;, &#x27;Pillow&gt;=10.4,&lt;14&#x27;],
+    &#x27;deep&#x27;: [&#x27;torch&gt;=2.6,&lt;3&#x27;, &#x27;safetensors&gt;=0.4,&lt;1&#x27;, &#x27;scikit-learn&gt;=1.5,&lt;2&#x27;, &#x27;pandas&gt;=2.2,&lt;4&#x27;],
+    &#x27;vector&#x27;: [&#x27;sentence-transformers&gt;=3.3,&lt;6&#x27;, &#x27;faiss-cpu&gt;=1.8,&lt;2&#x27;],
+    &#x27;iot&#x27;: [&#x27;pyserial&gt;=3.5,&lt;4&#x27;, &#x27;paho-mqtt&gt;=2,&lt;3&#x27;],
+    &#x27;diffusion&#x27;: [&#x27;diffusers&gt;=0.31,&lt;1&#x27;, &#x27;transformers&gt;=4.46,&lt;5&#x27;, &#x27;torch&gt;=2.6,&lt;3&#x27;, &#x27;accelerate&gt;=1,&lt;2&#x27;, &#x27;safetensors&gt;=0.4,&lt;1&#x27;, &#x27;imageio-ffmpeg&gt;=0.5,&lt;1&#x27;],
+    &#x27;nlp&#x27;: [&#x27;nltk&gt;=3.9,&lt;4&#x27;, &#x27;scikit-learn&gt;=1.5,&lt;2&#x27;],
+    &#x27;api&#x27;: [&#x27;fastapi&gt;=0.115,&lt;1&#x27;, &#x27;uvicorn&gt;=0.30,&lt;1&#x27;, &#x27;httpx&gt;=0.27,&lt;1&#x27;],
+    &#x27;onnx&#x27;: [&#x27;onnx&gt;=1.17,&lt;2&#x27;, &#x27;onnxruntime&gt;=1.20,&lt;2&#x27;],
+    &#x27;tensorflow&#x27;: [&#x27;tensorflow-cpu&gt;=2.20,&lt;3&#x27;],
+    &#x27;industrial&#x27;: [&#x27;pymodbus&gt;=3.11,&lt;4&#x27;],
+    &#x27;gdrive&#x27;: [&#x27;google-api-python-client&gt;=2,&lt;3&#x27;, &#x27;google-auth-oauthlib&gt;=1,&lt;2&#x27;],
+    &#x27;dev&#x27;: [&#x27;pytest&gt;=8,&lt;10&#x27;, &#x27;build&gt;=1.2,&lt;2&#x27;, &#x27;twine&gt;=6,&lt;7&#x27;],
+}
+
+
+def doctor():
+    items = {}
+    for extra, specs in EXTRAS.items():
+        items[extra] = {}
+        for spec in specs:
+            name = spec.split(&#x27;&gt;=&#x27;)[0]
+            try:
+                version = importlib.metadata.version(name)
+            except importlib.metadata.PackageNotFoundError:
+                version = None
+            items[extra][name] = {&#x27;installed_version&#x27;: version, &#x27;declared_constraint&#x27;: spec, &#x27;note&#x27;: &#x27;Presence only; this does not assert version compatibility&#x27;}
+    return {&#x27;python&#x27;: sys.version.split()[0], &#x27;executable&#x27;: sys.executable, &#x27;extras&#x27;: items, &#x27;network_on_import&#x27;: False}
+
+
+def installation_plan(extra, environment):
+    if extra not in EXTRAS:
+        raise ValidationError(f&#x27;Unknown extra. Choose {sorted(EXTRAS)}&#x27;)
+    root = Path(environment).expanduser().absolute()
+    exe = root / (&#x27;Scripts/python.exe&#x27; if sys.platform == &#x27;win32&#x27; else &#x27;bin/python&#x27;)
+    return {&#x27;extra&#x27;: extra, &#x27;environment&#x27;: str(root), &#x27;packages&#x27;: EXTRAS[extra], &#x27;command&#x27;: [str(exe), &#x27;-m&#x27;, &#x27;pip&#x27;, &#x27;--isolated&#x27;, &#x27;install&#x27;, &#x27;--index-url&#x27;, &#x27;https://pypi.org/simple&#x27;, *EXTRAS[extra]], &#x27;notice&#x27;: &#x27;May download dependencies and execute package build code. Review licenses and the PyPI supply chain. No model weights are included.&#x27;}
+
+
+def install_extra(extra, environment, *, consent=False, timeout=600):
+    plan = installation_plan(extra, environment)
+    if not consent:
+        raise ConsentRequired(json.dumps(plan, indent=2) + &#x27;\nPass consent=True only after review.&#x27;)
+    root = Path(plan[&#x27;environment&#x27;])
+    marker = root / &#x27;.alfarouq-managed.json&#x27;
+    # Never alter an unrelated/existing user environment or the running interpreter.
+    if root.is_symlink() or root.resolve() == Path(sys.prefix).resolve():
+        raise ValidationError(&#x27;Unsafe environment location&#x27;)
+    if root.exists() and not marker.is_file():
+        raise ValidationError(&#x27;Existing directory is not an AlFarouq-managed virtual environment&#x27;)
+    if not root.exists():
+        venv.EnvBuilder(with_pip=True).create(root)
+        marker.write_text(json.dumps({&#x27;managed_by&#x27;: &#x27;alfarouqai&#x27;, &#x27;purpose&#x27;: &#x27;optional dependencies&#x27;}), encoding=&#x27;utf-8&#x27;)
+    else:
+        try:
+            if json.loads(marker.read_text())[&#x27;managed_by&#x27;] != &#x27;alfarouqai&#x27;:
+                raise ValueError(&#x27;marker&#x27;)
+        except (ValueError, KeyError) as exc:
+            raise ValidationError(&#x27;Invalid managed-environment marker&#x27;) from exc
+    completed = subprocess.run(plan[&#x27;command&#x27;], shell=False, capture_output=True, text=True, timeout=timeout, check=False)
+    if completed.returncode:
+        raise ValidationError(&#x27;pip failed inside the dedicated environment: &#x27; + completed.stderr[-3000:])
+    return {**plan, &#x27;returncode&#x27;: completed.returncode, &#x27;next_step&#x27;: f&#x27;Install your AlFarouq checkout/wheel using {plan[&quot;command&quot;][0]} -m pip install &lt;path-to-checkout-or-wheel&gt;, then select that interpreter in VS Code.&#x27;}
+</code></pre>

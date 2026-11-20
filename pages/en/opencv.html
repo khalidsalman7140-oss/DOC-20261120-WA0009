@@ -1,0 +1,33 @@
+<h1>OpenCV comparison</h1><p>Three fresh processes per side. Median cold elapsed includes imports and model load where applicable; RSS is peak process memory, not GPU memory. Small fixtures do not establish superiority.</p><pre><code>{
+  &quot;python&quot;: &quot;3.12.3&quot;,
+  &quot;os&quot;: &quot;Linux-6.18.15-x86_64-with-glibc2.39&quot;,
+  &quot;machine&quot;: &quot;x86_64&quot;,
+  &quot;packages&quot;: {
+    &quot;alfarouqai&quot;: &quot;0.3.0a1&quot;,
+    &quot;torch&quot;: &quot;2.6.0+cpu&quot;,
+    &quot;transformers&quot;: &quot;4.46.3&quot;,
+    &quot;scikit-learn&quot;: &quot;1.9.1&quot;,
+    &quot;opencv-python-headless&quot;: &quot;4.12.0.88&quot;
+  }
+}</code></pre><p><a href="/static/benchmarks.json">JSON</a></p><div class="compare"><section class="card"><h3>AlFarouq AI</h3><p>6 LOC · 0.347 s · 101.6 MiB peak RSS</p><pre><code>def run():
+    import os
+    from alfarouqai import AI
+    r=AI(&quot;image.analyze&quot;, task=&quot;image.analyze&quot;, image=os.environ[&quot;PHOTO&quot;])
+    return {k:r.data[k] for k in (&quot;width&quot;,&quot;height&quot;,&quot;face_count&quot;,&quot;mean_rgb&quot;)}
+print(run())</code></pre></section><section class="card"><h3>opencv</h3><p>8 LOC · 0.291 s · 90.6 MiB peak RSS</p><pre><code>def run():
+    import os,cv2,numpy as np
+    im=cv2.imdecode(np.fromfile(os.environ[&quot;PHOTO&quot;],dtype=np.uint8),cv2.IMREAD_COLOR)
+    gray=cv2.cvtColor(im,cv2.COLOR_BGR2GRAY)
+    det=cv2.CascadeClassifier(cv2.data.haarcascades+&quot;haarcascade_frontalface_default.xml&quot;)
+    faces=det.detectMultiScale(gray,scaleFactor=1.1,minNeighbors=5,minSize=(30,30))
+    return dict(width=im.shape[1],height=im.shape[0],face_count=len(faces),mean_rgb=cv2.mean(im)[:3][::-1])
+print(run())</code></pre></section></div><h2>Matching output</h2><pre><code>{
+  &quot;width&quot;: 720,
+  &quot;height&quot;: 1600,
+  &quot;face_count&quot;: 1,
+  &quot;mean_rgb&quot;: [
+    64.36682725694445,
+    57.51885243055556,
+    52.21044444444445
+  ]
+}</code></pre><p>LOC is not a comprehensive complexity metric; the direct side omits some wrapper checks. Classifier accuracy is fixture-only; vision has no independent ground truth, and there is no language quality benchmark.</p><p><a href="/static/opencv-desktop.png">Actual browser screenshot</a></p>

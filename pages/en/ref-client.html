@@ -1,0 +1,171 @@
+<h1>client.py</h1><pre><code># Copyright (c) 2026 Khalid Salman. SPDX-License-Identifier: Apache-2.0
+&quot;&quot;&quot;Unified high-level API with explainable, conservative bilingual routing.&quot;&quot;&quot;
+from __future__ import annotations
+from .core import Capability, Config, Registry, Result, ValidationError, UnsupportedTask, timed_result
+from . import local, media, documents, providers, ml
+
+
+def default_registry():
+    registry = Registry()
+    definitions = [
+        (&#x27;text.analyze&#x27;, local.text_analyze, &#x27;Extractive Arabic/English text statistics and summary&#x27;, (&#x27;text&#x27;,), None),
+        (&#x27;data.profile&#x27;, local.data_profile, &#x27;Profile a UTF-8 CSV with missing values and numeric statistics&#x27;, (&#x27;data&#x27;,), None),
+        (&#x27;ml.train&#x27;, ml.train_report, &#x27;Train/test a RandomForest with explicit target/problem&#x27;, (&#x27;data&#x27;, &#x27;target&#x27;, &#x27;problem&#x27;), &#x27;ml&#x27;),
+        (&#x27;image.analyze&#x27;, media.image_analyze, &#x27;Local image statistics and frontal face detection&#x27;, (&#x27;image&#x27;,), &#x27;vision&#x27;),
+        (&#x27;image.objects&#x27;, media.objects_detect, &#x27;General object detection using reviewed local model weights&#x27;, (&#x27;image&#x27;, &#x27;model_path&#x27;), &#x27;objects&#x27;),
+        (&#x27;video.motion&#x27;, media.video_motion, &#x27;Bounded frame-difference motion regions&#x27;, (&#x27;video&#x27;,), &#x27;vision&#x27;),
+        (&#x27;audio.info&#x27;, media.audio_info, &#x27;PCM WAV metadata&#x27;, (&#x27;audio&#x27;,), None),
+        (&#x27;speech.transcribe&#x27;, media.transcribe, &#x27;Whisper transcription with an explicit local model&#x27;, (&#x27;audio&#x27;,), &#x27;speech&#x27;),
+        (&#x27;document.read&#x27;, documents.document_read, &#x27;Extract text from TXT/PDF/DOCX/XLSX&#x27;, (&#x27;document&#x27;,), &#x27;documents&#x27;),
+        (&#x27;code.analyze&#x27;, local.code_analyze, &#x27;Non-executing Python AST and project review&#x27;, (), None),
+        (&#x27;security.logs&#x27;, local.security_logs, &#x27;Defensive authentication log analysis&#x27;, (&#x27;path&#x27;,), None),
+        (&#x27;iot.analyze&#x27;, local.sensor_analyze, &#x27;Offline sensor time-series z-score anomaly flags&#x27;, (&#x27;data&#x27;, &#x27;column&#x27;), None),
+        (&#x27;llm.chat&#x27;, providers.chat, &#x27;Opt-in Ollama text and supported vision chat&#x27;, (&#x27;prompt&#x27;,), None),
+    ]
+    for name, handler, desc, required, extra in definitions:
+        registry.register(Capability(name, handler, desc, required, extra))
+    from .extensions import register_extensions
+    register_extensions(registry)
+    from .services import register_services
+    register_services(registry)
+    return registry
+
+
+class Client:
+    def __init__(self, config=None, registry=None):
+        self.config = config or Config()
+        self.registry = registry or default_registry()
+
+    def capabilities(self):
+        return self.registry.list()
+
+    SHORTCUTS = {&#x27;ar&#x27;:&#x27;arabic.process&#x27;, &#x27;sales&#x27;:&#x27;sales.forecast&#x27;, &#x27;qc&#x27;:&#x27;industry.defects&#x27;, &#x27;sensors&#x27;:&#x27;industry.sensors&#x27;, &#x27;db&#x27;:&#x27;database.profile&#x27;, &#x27;redact&#x27;:&#x27;privacy.redact&#x27;, &#x27;astar&#x27;:&#x27;ai.search&#x27;}
+
+    def run(self, task, *, verbose=None, **inputs):
+        import sys
+        task = self.SHORTCUTS.get(task, task)
+        enabled = self.config.verbose if verbose is None else bool(verbose)
+        if enabled: print(f&#x27;[AlFarouq AI] start task={task}&#x27;, file=sys.stderr)
+        try:
+            result = timed_result(self.registry.get(task), inputs, self.config)
+        except Exception as exc:
+            if enabled: print(f&#x27;[AlFarouq AI] error task={task} type={type(exc).__name__}&#x27;, file=sys.stderr)
+            raise
+        if enabled: print(f&#x27;[AlFarouq AI] done task={task} backend={result.backend} seconds={result.provenance.get(&quot;elapsed_seconds&quot;)}&#x27;, file=sys.stderr)
+        return result
+
+    def ar(self, text, **kwargs): return self.run(&#x27;arabic.process&#x27;, text=text, **kwargs)
+    def sales(self, data, **kwargs): return self.run(&#x27;sales.forecast&#x27;, data=data, **kwargs)
+    def inspect(self, image, reference, **kwargs): return self.run(&#x27;industry.defects&#x27;, image=image, reference=reference, **kwargs)
+    def file(self, document, **kwargs): return self.run(&#x27;document.insights&#x27;, document=document, **kwargs)
+    def text_train(self, **kwargs):
+        from .arabic import train_text
+        return train_text(config=self.config, **kwargs)
+
+
+    def train(self, *, data, target, problem, **kwargs):
+        return ml.train(data=data, target=target, problem=problem, config=self.config, **kwargs)
+
+    def deep_train(self, **kwargs):
+        from .learning import train_neural
+        return train_neural(config=self.config, **kwargs)
+
+    def prepare(self, task, environment, *, consent=False):
+        from .dependencies import installation_plan, install_extra
+        cap = self.registry.get(task)
+        if not cap.extra:
+            return {&#x27;task&#x27;: task, &#x27;extra&#x27;: None, &#x27;note&#x27;: &#x27;No Python extra required; system executables may still be needed.&#x27;}
+        return install_extra(cap.extra, environment, consent=True) if consent else installation_plan(cap.extra, environment)
+
+    def plan(self, prompt, **inputs):
+        if not isinstance(prompt, str) or not prompt.strip():
+            raise ValidationError(&#x27;A nonempty prompt is required&#x27;)
+        prompt = self.SHORTCUTS.get(prompt, prompt)
+        if &#x27;file&#x27; in inputs:
+            inputs = dict(inputs)
+            if &#x27;document&#x27; in inputs: raise ValidationError(&#x27;Use either file or document, not both&#x27;)
+            inputs[&#x27;document&#x27;] = inputs.pop(&#x27;file&#x27;)
+        if prompt in {c[&#x27;name&#x27;] for c in self.capabilities()}:
+            cap = self.registry.get(prompt)
+            return {&#x27;task&#x27;: prompt, &#x27;required&#x27;: list(cap.required), &#x27;missing&#x27;: [k for k in cap.required if k not in inputs], &#x27;extra&#x27;: cap.extra, &#x27;planner&#x27;: &#x27;explicit task shorthand&#x27;, &#x27;executes&#x27;: False}
+        p = prompt.casefold()
+        groups = [key for key in (&#x27;image&#x27;, &#x27;video&#x27;, &#x27;audio&#x27;, &#x27;data&#x27;, &#x27;document&#x27;, &#x27;code&#x27;, &#x27;path&#x27;, &#x27;text&#x27;) if inputs.get(key) is not None]
+        if len(groups) &gt; 1:
+            raise UnsupportedTask(&#x27;Ambiguous multiple inputs. Use Client.run(task, ...) or compose explicit AgentTeam steps.&#x27;)
+        service = None
+        if &#x27;image&#x27; in groups and any(t in p for t in (&#x27;عيوب&#x27;, &#x27;عيب&#x27;, &#x27;defect&#x27;, &#x27;quality&#x27;)): service = &#x27;industry.defects&#x27;
+        elif &#x27;data&#x27; in groups and any(t in p for t in (&#x27;مبيعات&#x27;, &#x27;المبيعات&#x27;, &#x27;sales&#x27;)): service = &#x27;sales.forecast&#x27;
+        elif &#x27;text&#x27; in groups and any(t in p for t in (&#x27;العربية&#x27;, &#x27;عربي&#x27;, &#x27;arabic&#x27;)): service = &#x27;arabic.process&#x27;
+        elif &#x27;document&#x27; in groups and any(t in p for t in (&#x27;استخرج&#x27;, &#x27;أهم المعلومات&#x27;, &#x27;extract&#x27;, &#x27;insights&#x27;)): service = &#x27;document.insights&#x27;
+        if service:
+            cap = self.registry.get(service)
+            return {&#x27;task&#x27;:service, &#x27;required&#x27;:list(cap.required), &#x27;missing&#x27;:[k for k in cap.required if k not in inputs], &#x27;extra&#x27;:cap.extra, &#x27;planner&#x27;:&#x27;explicit service phrase router&#x27;, &#x27;executes&#x27;:False}
+        if &#x27;image&#x27; in groups:
+            if any(k in p for k in (&#x27;object&#x27;, &#x27;أشياء&#x27;, &#x27;الأشياء&#x27;, &#x27;كائنات&#x27;, &#x27;اجسام&#x27;, &#x27;أجسام&#x27;)):
+                task = &#x27;image.objects&#x27;
+            elif any(k in p for k in (&#x27;analy&#x27;, &#x27;face&#x27;, &#x27;حلل&#x27;, &#x27;تحليل&#x27;, &#x27;وجه&#x27;, &#x27;وجوه&#x27;, &#x27;صورة&#x27;)):
+                task = &#x27;image.analyze&#x27;
+            else:
+                raise UnsupportedTask(&#x27;Image request not understood; choose image.analyze, image.objects or llm.chat explicitly&#x27;)
+        elif &#x27;video&#x27; in groups:
+            if any(k in p for k in (&#x27;person&#x27;, &#x27;people&#x27;, &#x27;أشخاص&#x27;, &#x27;الأشخاص&#x27;, &#x27;تتبع&#x27;, &#x27;tracking&#x27;, &#x27;action&#x27;)):
+                raise UnsupportedTask(&#x27;Person/action tracking is not implemented. video.motion only detects motion regions.&#x27;)
+            task = &#x27;video.motion&#x27;
+        elif &#x27;audio&#x27; in groups:
+            task = &#x27;speech.transcribe&#x27; if any(k in p for k in (&#x27;transcri&#x27;, &#x27;speech to text&#x27;, &#x27;فرغ&#x27;, &#x27;تفريغ&#x27;, &#x27;إلى نص&#x27;, &#x27;الى نص&#x27;)) else &#x27;audio.info&#x27;
+        elif &#x27;document&#x27; in groups:
+            if any(k in p for k in (&#x27;summar&#x27;, &#x27;لخص&#x27;, &#x27;تلخيص&#x27;, &#x27;answer&#x27;, &#x27;أجب&#x27;)):
+                raise UnsupportedTask(&#x27;Compose document.read -&gt; text.analyze in AgentTeam for an extractive summary, or use an explicit LLM workflow.&#x27;)
+            task = &#x27;document.read&#x27;
+        elif &#x27;data&#x27; in groups:
+            if any(k in p for k in (&#x27;predict&#x27;, &#x27;train&#x27;, &#x27;model&#x27;, &#x27;تنبؤ&#x27;, &#x27;التنبؤ&#x27;, &#x27;نموذج&#x27;, &#x27;تدريب&#x27;)):
+                task = &#x27;ml.train&#x27;
+            elif any(k in p for k in (&#x27;sensor&#x27;, &#x27;anomal&#x27;, &#x27;مستشعر&#x27;, &#x27;حساس&#x27;, &#x27;شذوذ&#x27;)):
+                task = &#x27;iot.analyze&#x27;
+            elif any(k in p for k in (&#x27;analy&#x27;, &#x27;profile&#x27;, &#x27;statistics&#x27;, &#x27;حلل&#x27;, &#x27;تحليل&#x27;, &#x27;إحصاء&#x27;)):
+                task = &#x27;data.profile&#x27;
+            else:
+                raise UnsupportedTask(&#x27;CSV request not understood; specify data.profile, ml.train or iot.analyze&#x27;)
+        elif &#x27;code&#x27; in groups or (&#x27;path&#x27; in groups and any(k in p for k in (&#x27;code&#x27;, &#x27;project&#x27;, &#x27;كود&#x27;, &#x27;مشروع&#x27;))):
+            task = &#x27;code.analyze&#x27;
+        elif &#x27;path&#x27; in groups and any(k in p for k in (&#x27;log&#x27;, &#x27;security&#x27;, &#x27;سجل&#x27;, &#x27;أمن&#x27;)):
+            task = &#x27;security.logs&#x27;
+        elif &#x27;text&#x27; in groups:
+            if not any(k in p for k in (&#x27;analy&#x27;, &#x27;summar&#x27;, &#x27;keyword&#x27;, &#x27;حلل&#x27;, &#x27;تحليل&#x27;, &#x27;لخص&#x27;, &#x27;تلخيص&#x27;)):
+                raise UnsupportedTask(&#x27;Use text.analyze for extractive analysis or llm.chat explicitly for generation&#x27;)
+            task = &#x27;text.analyze&#x27;
+        elif self.config.model:
+            task = &#x27;llm.chat&#x27;
+        else:
+            task = &#x27;local.generate&#x27;  # Generic prompt is text generation, not arbitrary tool execution.
+        cap = self.registry.get(task)
+        return {&#x27;task&#x27;: task, &#x27;required&#x27;: list(cap.required), &#x27;missing&#x27;: [k for k in cap.required if k not in inputs and k != &#x27;prompt&#x27;], &#x27;extra&#x27;: cap.extra, &#x27;planner&#x27;: &#x27;bilingual deterministic router&#x27;, &#x27;executes&#x27;: False}
+
+    def __call__(self, prompt, **inputs):
+        if &#x27;file&#x27; in inputs:
+            if &#x27;document&#x27; in inputs: raise ValidationError(&#x27;Use either file or document, not both&#x27;)
+            inputs[&#x27;document&#x27;] = inputs.pop(&#x27;file&#x27;)
+        explicit = inputs.pop(&#x27;task&#x27;, None)
+        if explicit is not None:
+            if explicit in (&#x27;local.generate&#x27;, &#x27;code.generate&#x27;, &#x27;image.generate&#x27;, &#x27;video.generate&#x27;, &#x27;llm.chat&#x27;):
+                inputs.setdefault(&#x27;prompt&#x27;, prompt)
+            return self.run(explicit, **inputs)
+        plan = self.plan(prompt, **inputs)
+        if plan[&#x27;missing&#x27;]:
+            raise ValidationError(f&quot;{plan[&#x27;task&#x27;]} needs explicit fields: {&#x27;, &#x27;.join(plan[&#x27;missing&#x27;])}. Nothing was inferred or executed.&quot;)
+        if plan[&#x27;task&#x27;] in (&#x27;llm.chat&#x27;, &#x27;local.generate&#x27;):
+            inputs[&#x27;prompt&#x27;] = prompt
+        return self.run(plan[&#x27;task&#x27;], **inputs)
+
+
+def AI(prompt, *, config=None, model=None, backend=&#x27;auto&#x27;, endpoint=None, api_key_env=None, device=&#x27;auto&#x27;, **inputs):
+    &quot;&quot;&quot;One-call services or explicit model gateway; no hidden installs or hardware promises.&quot;&quot;&quot;
+    if model is not None:
+        from .shortcut import model_call
+        unknown = set(inputs) - {&#x27;max_new_tokens&#x27;}
+        if unknown: raise ValidationError(f&#x27;Model gateway does not accept service inputs: {sorted(unknown)}&#x27;)
+        return model_call(prompt, model=model, backend=backend, endpoint=endpoint, config=config, api_key_env=api_key_env, device=device, **inputs)
+    if backend != &#x27;auto&#x27; or endpoint is not None or api_key_env is not None:
+        raise ValidationError(&#x27;Specify model= when selecting a model backend or endpoint&#x27;)
+    return Client(config)(prompt, **inputs)
+</code></pre>

@@ -1,0 +1,81 @@
+<h1>industry.py</h1><pre><code># Copyright (c) 2026 Khalid Salman. SPDX-License-Identifier: Apache-2.0
+&quot;&quot;&quot;Industrial decision-support baselines; never imply equipment safety certification.&quot;&quot;&quot;
+import math
+import statistics
+from pathlib import Path
+from .core import Result,ValidationError,require,fingerprint
+from .local import read_csv,finite_number
+
+
+def sensors(*,data,columns,config,sample_rate=None):
+    np=require(&#x27;numpy&#x27;,&#x27;ml&#x27;);_,rows=read_csv(data,config)
+    if not isinstance(columns,list) or not columns or any(c not in rows[0] for c in columns):raise ValidationError(&#x27;Explicit existing numeric sensor columns required&#x27;)
+    if sample_rate is not None and (finite_number(sample_rate)is None or sample_rate&lt;=0):raise ValidationError(&#x27;sample_rate must be finite Hz &gt; 0&#x27;)
+    result=[]
+    for col in columns:
+        x=np.array([finite_number(r[col]) for r in rows],dtype=float)
+        if len(x)&lt;4 or not np.isfinite(x).all():raise ValidationError(&#x27;Need &gt;=4 finite observations per sensor&#x27;)
+        std=float(x.std());rms=float(np.sqrt(np.mean(x*x)));centered=x-x.mean()
+        item={&#x27;sensor&#x27;:col,&#x27;samples&#x27;:len(x),&#x27;mean&#x27;:float(x.mean()),&#x27;std&#x27;:std,&#x27;rms&#x27;:rms,&#x27;peak_to_peak&#x27;:float(np.ptp(x)),&#x27;crest_factor&#x27;:float(np.abs(x).max()/rms) if rms else 0.,&#x27;kurtosis_non_excess&#x27;:float(np.mean(centered**4)/std**4) if std else 0.}
+        if sample_rate is not None:
+            spectrum=np.abs(np.fft.rfft(centered));frequencies=np.fft.rfftfreq(len(x),d=1./sample_rate)
+            item[&#x27;dominant_frequency_hz&#x27;]=float(frequencies[1+int(spectrum[1:].argmax())]) if np.any(spectrum[1:]&gt;1e-10) else 0.
+        result.append(item)
+    return Result(&#x27;industry.sensors&#x27;,{&#x27;rows&#x27;:result},&#x27;numpy.signal-features&#x27;,[&#x27;Frequency estimates assume uniform sampling at the explicitly supplied Hz. Features alone do not diagnose bearing faults or predict remaining useful life.&#x27;])
+
+
+def control(*,data,column,baseline,config,sigma=3.):
+    _,current=read_csv(data,config);_,reference=read_csv(baseline,config)
+    if column not in current[0] or column not in reference[0] or finite_number(sigma)is None or not 1&lt;=sigma&lt;=6:raise ValidationError(&#x27;Existing column in current and baseline, sigma 1..6 required&#x27;)
+    a=[finite_number(r[column]) for r in reference];b=[finite_number(r[column]) for r in current]
+    if len(a)&lt;10 or any(v is None for v in a+b):raise ValidationError(&#x27;Baseline &gt;=10 finite values and finite current values required&#x27;)
+    mean=statistics.mean(a);std=statistics.stdev(a)
+    if std==0:raise ValidationError(&#x27;Zero-variance baseline cannot estimate statistical control limits&#x27;)
+    lower,upper=mean-sigma*std,mean+sigma*std
+    return Result(&#x27;industry.control&#x27;,{&#x27;mean&#x27;:mean,&#x27;baseline_std&#x27;:std,&#x27;lower_control_limit&#x27;:lower,&#x27;upper_control_limit&#x27;:upper,&#x27;rows&#x27;:[{&#x27;row&#x27;:i,&#x27;value&#x27;:v,&#x27;out_of_control&#x27;:v&lt;lower or v&gt;upper} for i,v in enumerate(b)]},&#x27;statistics.phase-II-shewhart&#x27;,[&#x27;Baseline-estimated statistical control limits are NOT engineering specification limits. Check baseline stability, autocorrelation, stationarity and sampling before action.&#x27;])
+
+
+def production(*,data,total_column,good_column,config,operating_hours=None):
+    _,rows=read_csv(data,config)
+    if total_column==good_column or any(c not in rows[0] for c in (total_column,good_column)):raise ValidationError(&#x27;Distinct existing total/good columns required&#x27;)
+    values=[]
+    for row in rows:
+        total,good=finite_number(row[total_column]),finite_number(row[good_column])
+        if total is None or good is None or total&lt;0 or not 0&lt;=good&lt;=total:raise ValidationError(&#x27;Counts must be finite and 0&lt;=good&lt;=total&#x27;)
+        values.append((total,good))
+    total=sum(v[0] for v in values);good=sum(v[1] for v in values)
+    if total&lt;=0:raise ValidationError(&#x27;Total production must be positive&#x27;)
+    result={&#x27;total_units&#x27;:total,&#x27;good_units&#x27;:good,&#x27;rejected_units&#x27;:total-good,&#x27;yield_fraction&#x27;:good/total,&#x27;reject_fraction&#x27;:(total-good)/total}
+    if operating_hours is not None:
+        if finite_number(operating_hours)is None or operating_hours&lt;=0:raise ValidationError(&#x27;Explicit positive finite operating_hours required&#x27;)
+        result[&#x27;units_per_operating_hour&#x27;]=total/operating_hours
+    return Result(&#x27;industry.production&#x27;,result,&#x27;stdlib.production-accounting&#x27;,[&#x27;No OEE is claimed without planned time, availability, ideal cycle time and consistent definitions. Check units, duplicate shifts and count provenance.&#x27;])
+
+
+def maintenance(*,data,target,config):
+    from .ml import train
+    trained=train(data=data,target=target,problem=&#x27;classification&#x27;,config=config)
+    result=trained.report;result.task=&#x27;industry.maintenance&#x27;
+    result.warnings.extend([&#x27;Supervised historical-label classifier, not calibrated failure probability or remaining useful life. Random split is a teaching baseline; asset/time grouped validation is required before production maintenance decisions. No automatic shutdown or actuation.&#x27;])
+    return result
+
+
+def defects(*,image,reference,config,threshold=25,min_area=20,output=None):
+    from .core import input_file
+    cv2=require(&#x27;cv2&#x27;,&#x27;vision&#x27;);a=input_file(image,config);b=input_file(reference,config)
+    if type(threshold)is not int or not 1&lt;=threshold&lt;=254 or not 1&lt;=float(min_area)&lt;=1e9:raise ValidationError(&#x27;threshold 1..254 and positive min_area required&#x27;)
+    inspected=cv2.imread(str(a));standard=cv2.imread(str(b))
+    if inspected is None or standard is None or inspected.shape!=standard.shape:raise ValidationError(&#x27;Decodable, aligned, same-size image and known-good reference required&#x27;)
+    if inspected.shape[0]*inspected.shape[1]&gt;20_000_000:raise ValidationError(&#x27;Images exceed 20MP limit&#x27;)
+    aa=cv2.cvtColor(inspected,cv2.COLOR_BGR2GRAY);bb=cv2.cvtColor(standard,cv2.COLOR_BGR2GRAY)
+    difference=cv2.absdiff(aa,bb);mask=cv2.threshold(difference,threshold,255,cv2.THRESH_BINARY)[1]
+    contours,_=cv2.findContours(mask,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)
+    boxes=[dict(zip((&#x27;x&#x27;,&#x27;y&#x27;,&#x27;width&#x27;,&#x27;height&#x27;),map(int,cv2.boundingRect(c)))) for c in contours if cv2.contourArea(c)&gt;=min_area]
+    if output is not None:
+        path=Path(output)
+        if path.suffix.lower()!=&#x27;.png&#x27;:raise ValidationError(&#x27;Difference mask output must be PNG&#x27;)
+        path.parent.mkdir(parents=True,exist_ok=True);ok,encoded=cv2.imencode(&#x27;.png&#x27;,mask)
+        if not ok:raise ValidationError(&#x27;Mask encoding failed&#x27;)
+        with path.open(&#x27;xb&#x27;) as stream:stream.write(encoded.tobytes())
+    return Result(&#x27;industry.defects&#x27;,{&#x27;candidate_count&#x27;:len(boxes),&#x27;changed_fraction&#x27;:cv2.countNonZero(mask)/mask.size,&#x27;rows&#x27;:boxes,&#x27;mask_path&#x27;:str(output) if output else None},&#x27;opencv.aligned-reference-difference&#x27;,[&#x27;Difference candidates, NOT a semantic defect diagnosis or validated factory acceptance rule. Lighting, pose and alignment changes can cause false alarms. Requires a representative known-good reference.&#x27;],{&#x27;image_sha256&#x27;:fingerprint(a),&#x27;reference_sha256&#x27;:fingerprint(b)})
+</code></pre>

@@ -1,0 +1,418 @@
+<h1>المشاريع التطبيقية</h1><section class="card"><h2>تصنيف النصوص العربية</h2><p>نفّذ المثال ببياناته التعليمية أولاً. راجع المخرج، ثم استبدل البيانات وقيّم النتائج مستقلاً.</p><h3>nlp.train</h3><pre><code>from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+from pathlib import Path
+import tempfile, threading
+from alfarouqai import AI, Client, Config, Scheduler, prepare_model
+from examples.guide_support import make_fixtures, media_fixtures, model_server, broker, modbus_server, create_onnx
+ROOT = Path.cwd()  # run from the unpacked AlFarouqAI directory
+PHOTO = ROOT/&#x27;identity/founder/khalid-salman-original.jpg&#x27;
+workspace = tempfile.TemporaryDirectory()
+DATA, OUT = make_fixtures(workspace.name)
+ai = Client()
+
+model = ai.text_train(data=DATA/&#x27;corpus.csv&#x27;, text_column=&#x27;text&#x27;, target=&#x27;label&#x27;)
+result = model.report
+print(model.predict([&#x27;خدمة ممتازة رائعة&#x27;]).to_dict())
+print(result.to_dict())
+</code></pre><details><summary>شرح الأسطر</summary><ol><li value="1"><code>from pathlib import Path</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="2"><code>import sys</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="3"><code>sys.path.insert(0,str(Path(__file__).resolve().parents[2]))</code> — يضبط خطوة التهيئة أو متغيراً يستخدمه السطر التالي.</li><li value="4"><code>from pathlib import Path</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="5"><code>import tempfile, threading</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="6"><code>from alfarouqai import AI, Client, Config, Scheduler, prepare_model</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="7"><code>from examples.guide_support import make_fixtures, media_fixtures, model_server, broker, modbus_server, create_onnx</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="8"><code>ROOT = Path.cwd()  # run from the unpacked AlFarouqAI directory</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="9"><code>PHOTO = ROOT/&#x27;identity/founder/khalid-salman-original.jpg&#x27;</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="10"><code>workspace = tempfile.TemporaryDirectory()</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="11"><code>DATA, OUT = make_fixtures(workspace.name)</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="12"><code>ai = Client()</code> — يضبط خطوة التهيئة أو متغيراً يستخدمه السطر التالي.</li><li value="14"><code>model = ai.text_train(data=DATA/&#x27;corpus.csv&#x27;, text_column=&#x27;text&#x27;, target=&#x27;label&#x27;)</code> — يضبط خطوة التهيئة أو متغيراً يستخدمه السطر التالي.</li><li value="15"><code>result = model.report</code> — يضبط خطوة التهيئة أو متغيراً يستخدمه السطر التالي.</li><li value="16"><code>print(model.predict([&#x27;خدمة ممتازة رائعة&#x27;]).to_dict())</code> — يحوّل النتيجة إلى قاموس ويطبعها.</li><li value="17"><code>print(result.to_dict())</code> — يحوّل النتيجة إلى قاموس ويطبعها.</li></ol></details><details open><summary>مخرج التنفيذ</summary><pre><code>{
+  &quot;task&quot;: &quot;nlp.train&quot;,
+  &quot;data&quot;: {
+    &quot;classes&quot;: [
+      &quot;negative&quot;,
+      &quot;positive&quot;
+    ],
+    &quot;train_rows&quot;: 36,
+    &quot;test_rows&quot;: 12,
+    &quot;duplicates_removed&quot;: 0,
+    &quot;accuracy&quot;: 1.0,
+    &quot;f1_macro&quot;: 1.0,
+    &quot;confusion_matrix&quot;: [
+      [
+        6,
+        0
+      ],
+      [
+        0,
+        6
+      ]
+    ],
+    &quot;rows&quot;: [
+      {
+        &quot;actual&quot;: &quot;negative&quot;,
+        &quot;prediction&quot;: &quot;negative&quot;
+      },
+      {
+        &quot;actual&quot;: &quot;negative&quot;,
+        &quot;prediction&quot;: &quot;negative&quot;
+      },
+      {
+        &quot;actual&quot;: &quot;negative&quot;,
+        &quot;prediction&quot;: &quot;negative&quot;
+      },
+      {
+        &quot;actual&quot;: &quot;negative&quot;,
+        &quot;prediction&quot;: &quot;negative&quot;
+      },
+      {
+        &quot;actual&quot;: &quot;positive&quot;,
+        &quot;prediction&quot;: &quot;positive&quot;
+      },
+      {
+        &quot;actual&quot;: &quot;negative&quot;,
+        &quot;prediction&quot;: &quot;negative&quot;
+      },
+      {
+        &quot;actual&quot;: &quot;positive&quot;,
+        &quot;prediction&quot;: &quot;positive&quot;
+      },
+      {
+        &quot;actual&quot;: &quot;negative&quot;,
+        &quot;prediction&quot;: &quot;negative&quot;
+      },
+      {
+        &quot;actual&quot;: &quot;positive&quot;,
+        &quot;prediction&quot;: &quot;positive&quot;
+      },
+      {
+        &quot;actual&quot;: &quot;positive&quot;,
+        &quot;prediction&quot;: &quot;positive&quot;
+      },
+      {
+        &quot;actual&quot;: &quot;positive&quot;,
+        &quot;prediction&quot;: &quot;positive&quot;
+      },
+      {
+        &quot;actual&quot;: &quot;positive&quot;,
+        &quot;prediction&quot;: &quot;positive&quot;
+      }
+    ]
+  },
+  &quot;backend&quot;: &quot;sklearn.char-tfidf+logistic&quot;,
+  &quot;warnings&quot;: [
+    &quot;Character n-gram baseline for labeled Arabic/multilingual text. No pretrained sentiment/medical model. Exact duplicates are removed, but author/topic/group leakage still needs domain-aware splitting.&quot;
+  ],
+  &quot;provenance&quot;: {},
+  &quot;sche</code></pre></details><h3>nlp.similarity</h3><pre><code>from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+from pathlib import Path
+import tempfile, threading
+from alfarouqai import AI, Client, Config, Scheduler, prepare_model
+from examples.guide_support import make_fixtures, media_fixtures, model_server, broker, modbus_server, create_onnx
+ROOT = Path.cwd()  # run from the unpacked AlFarouqAI directory
+PHOTO = ROOT/&#x27;identity/founder/khalid-salman-original.jpg&#x27;
+workspace = tempfile.TemporaryDirectory()
+DATA, OUT = make_fixtures(workspace.name)
+ai = Client()
+
+result = ai.run(&#x27;nlp.similarity&#x27;, texts=[&#x27;تعلم بايثون&#x27;,&#x27;صيانة مضخة&#x27;], query=&#x27;بايثون&#x27;)
+print(result.to_dict())
+</code></pre><details><summary>شرح الأسطر</summary><ol><li value="1"><code>from pathlib import Path</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="2"><code>import sys</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="3"><code>sys.path.insert(0,str(Path(__file__).resolve().parents[2]))</code> — يضبط خطوة التهيئة أو متغيراً يستخدمه السطر التالي.</li><li value="4"><code>from pathlib import Path</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="5"><code>import tempfile, threading</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="6"><code>from alfarouqai import AI, Client, Config, Scheduler, prepare_model</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="7"><code>from examples.guide_support import make_fixtures, media_fixtures, model_server, broker, modbus_server, create_onnx</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="8"><code>ROOT = Path.cwd()  # run from the unpacked AlFarouqAI directory</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="9"><code>PHOTO = ROOT/&#x27;identity/founder/khalid-salman-original.jpg&#x27;</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="10"><code>workspace = tempfile.TemporaryDirectory()</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="11"><code>DATA, OUT = make_fixtures(workspace.name)</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="12"><code>ai = Client()</code> — يضبط خطوة التهيئة أو متغيراً يستخدمه السطر التالي.</li><li value="14"><code>result = ai.run(&#x27;nlp.similarity&#x27;, texts=[&#x27;تعلم بايثون&#x27;,&#x27;صيانة مضخة&#x27;], query=&#x27;بايثون&#x27;)</code> — يشغّل الخدمة بالمدخلات الموضحة ويحفظ كائن Result.</li><li value="15"><code>print(result.to_dict())</code> — يحوّل النتيجة إلى قاموس ويطبعها.</li></ol></details><details open><summary>مخرج التنفيذ</summary><pre><code>{
+  &quot;task&quot;: &quot;nlp.similarity&quot;,
+  &quot;data&quot;: {
+    &quot;rows&quot;: [
+      {
+        &quot;index&quot;: 0,
+        &quot;text&quot;: &quot;تعلم بايثون&quot;,
+        &quot;score&quot;: 0.7745966692414835
+      },
+      {
+        &quot;index&quot;: 1,
+        &quot;text&quot;: &quot;صيانة مضخة&quot;,
+        &quot;score&quot;: 0.0
+      }
+    ]
+  },
+  &quot;backend&quot;: &quot;sklearn.lexical-char-tfidf&quot;,
+  &quot;warnings&quot;: [
+    &quot;Lexical similarity, NOT semantic embeddings. Use rag.search.semantic for trained semantic retrieval.&quot;
+  ],
+  &quot;provenance&quot;: {
+    &quot;library_version&quot;: &quot;0.3.0a1&quot;,
+    &quot;elapsed_seconds&quot;: 0.992494,
+    &quot;network_policy&quot;: &quot;explicit opt-in&quot;,
+    &quot;executed&quot;: true
+  },
+  &quot;schema_version&quot;: &quot;1.0&quot;
+}</code></pre></details></section><section class="card"><h2>توقع المبيعات</h2><p>نفّذ المثال ببياناته التعليمية أولاً. راجع المخرج، ثم استبدل البيانات وقيّم النتائج مستقلاً.</p><h3>sales.forecast</h3><pre><code>from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+from pathlib import Path
+import tempfile, threading
+from alfarouqai import AI, Client, Config, Scheduler, prepare_model
+from examples.guide_support import make_fixtures, media_fixtures, model_server, broker, modbus_server, create_onnx
+ROOT = Path.cwd()  # run from the unpacked AlFarouqAI directory
+PHOTO = ROOT/&#x27;identity/founder/khalid-salman-original.jpg&#x27;
+workspace = tempfile.TemporaryDirectory()
+DATA, OUT = make_fixtures(workspace.name)
+ai = Client()
+
+result = ai.sales(DATA/&#x27;sales.csv&#x27;, horizon=1)
+print(result.to_dict())
+</code></pre><details><summary>شرح الأسطر</summary><ol><li value="1"><code>from pathlib import Path</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="2"><code>import sys</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="3"><code>sys.path.insert(0,str(Path(__file__).resolve().parents[2]))</code> — يضبط خطوة التهيئة أو متغيراً يستخدمه السطر التالي.</li><li value="4"><code>from pathlib import Path</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="5"><code>import tempfile, threading</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="6"><code>from alfarouqai import AI, Client, Config, Scheduler, prepare_model</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="7"><code>from examples.guide_support import make_fixtures, media_fixtures, model_server, broker, modbus_server, create_onnx</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="8"><code>ROOT = Path.cwd()  # run from the unpacked AlFarouqAI directory</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="9"><code>PHOTO = ROOT/&#x27;identity/founder/khalid-salman-original.jpg&#x27;</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="10"><code>workspace = tempfile.TemporaryDirectory()</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="11"><code>DATA, OUT = make_fixtures(workspace.name)</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="12"><code>ai = Client()</code> — يضبط خطوة التهيئة أو متغيراً يستخدمه السطر التالي.</li><li value="14"><code>result = ai.sales(DATA/&#x27;sales.csv&#x27;, horizon=1)</code> — يشغّل الخدمة بالمدخلات الموضحة ويحفظ كائن Result.</li><li value="15"><code>print(result.to_dict())</code> — يحوّل النتيجة إلى قاموس ويطبعها.</li></ol></details><details open><summary>مخرج التنفيذ</summary><pre><code>{
+  &quot;task&quot;: &quot;sales.forecast&quot;,
+  &quot;data&quot;: {
+    &quot;date_column&quot;: &quot;date&quot;,
+    &quot;value_column&quot;: &quot;sales&quot;,
+    &quot;history_months&quot;: 24,
+    &quot;holdout_months&quot;: 3,
+    &quot;holdout_mae&quot;: 0.0,
+    &quot;selected_baseline&quot;: &quot;linear-trend&quot;,
+    &quot;history&quot;: [
+      {
+        &quot;month&quot;: &quot;2024-01&quot;,
+        &quot;total&quot;: 100.0
+      },
+      {
+        &quot;month&quot;: &quot;2024-02&quot;,
+        &quot;total&quot;: 110.0
+      },
+      {
+        &quot;month&quot;: &quot;2024-03&quot;,
+        &quot;total&quot;: 120.0
+      },
+      {
+        &quot;month&quot;: &quot;2024-04&quot;,
+        &quot;total&quot;: 130.0
+      },
+      {
+        &quot;month&quot;: &quot;2024-05&quot;,
+        &quot;total&quot;: 140.0
+      },
+      {
+        &quot;month&quot;: &quot;2024-06&quot;,
+        &quot;total&quot;: 150.0
+      },
+      {
+        &quot;month&quot;: &quot;2024-07&quot;,
+        &quot;total&quot;: 160.0
+      },
+      {
+        &quot;month&quot;: &quot;2024-08&quot;,
+        &quot;total&quot;: 170.0
+      },
+      {
+        &quot;month&quot;: &quot;2024-09&quot;,
+        &quot;total&quot;: 180.0
+      },
+      {
+        &quot;month&quot;: &quot;2024-10&quot;,
+        &quot;total&quot;: 190.0
+      },
+      {
+        &quot;month&quot;: &quot;2024-11&quot;,
+        &quot;total&quot;: 200.0
+      },
+      {
+        &quot;month&quot;: &quot;2024-12&quot;,
+        &quot;total&quot;: 210.0
+      },
+      {
+        &quot;month&quot;: &quot;2025-01&quot;,
+        &quot;total&quot;: 220.0
+      },
+      {
+        &quot;month&quot;: &quot;2025-02&quot;,
+        &quot;total&quot;: 230.0
+      },
+      {
+        &quot;month&quot;: &quot;2025-03&quot;,
+        &quot;total&quot;: 240.0
+      },
+      {
+        &quot;month&quot;: &quot;2025-04&quot;,
+        &quot;total&quot;: 250.0
+      },
+      {
+        &quot;month&quot;: &quot;2025-05&quot;,
+        &quot;total&quot;: 260.0
+      },
+      {
+        &quot;month&quot;: &quot;2025-06&quot;,
+        &quot;total&quot;: 270.0
+      },
+      {
+        &quot;month&quot;: &quot;2025-07&quot;,
+        &quot;total&quot;: 280.0
+      },
+      {
+        &quot;month&quot;: &quot;2025-08&quot;,
+        &quot;total&quot;: 290.0
+      },
+      {
+ </code></pre></details></section><section class="card"><h2>مراقبة الجودة البصرية</h2><p>نفّذ المثال ببياناته التعليمية أولاً. راجع المخرج، ثم استبدل البيانات وقيّم النتائج مستقلاً.</p><h3>industry.defects</h3><pre><code>from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+from pathlib import Path
+import tempfile, threading
+from alfarouqai import AI, Client, Config, Scheduler, prepare_model
+from examples.guide_support import make_fixtures, media_fixtures, model_server, broker, modbus_server, create_onnx
+ROOT = Path.cwd()  # run from the unpacked AlFarouqAI directory
+PHOTO = ROOT/&#x27;identity/founder/khalid-salman-original.jpg&#x27;
+workspace = tempfile.TemporaryDirectory()
+DATA, OUT = make_fixtures(workspace.name)
+ai = Client()
+
+media_fixtures(DATA, PHOTO)
+result = ai.inspect(DATA/&#x27;bad.png&#x27;, reference=DATA/&#x27;good.png&#x27;, output=OUT/&#x27;difference.png&#x27;)
+print(result.to_dict())
+</code></pre><details><summary>شرح الأسطر</summary><ol><li value="1"><code>from pathlib import Path</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="2"><code>import sys</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="3"><code>sys.path.insert(0,str(Path(__file__).resolve().parents[2]))</code> — يضبط خطوة التهيئة أو متغيراً يستخدمه السطر التالي.</li><li value="4"><code>from pathlib import Path</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="5"><code>import tempfile, threading</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="6"><code>from alfarouqai import AI, Client, Config, Scheduler, prepare_model</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="7"><code>from examples.guide_support import make_fixtures, media_fixtures, model_server, broker, modbus_server, create_onnx</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="8"><code>ROOT = Path.cwd()  # run from the unpacked AlFarouqAI directory</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="9"><code>PHOTO = ROOT/&#x27;identity/founder/khalid-salman-original.jpg&#x27;</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="10"><code>workspace = tempfile.TemporaryDirectory()</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="11"><code>DATA, OUT = make_fixtures(workspace.name)</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="12"><code>ai = Client()</code> — يضبط خطوة التهيئة أو متغيراً يستخدمه السطر التالي.</li><li value="14"><code>media_fixtures(DATA, PHOTO)</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="15"><code>result = ai.inspect(DATA/&#x27;bad.png&#x27;, reference=DATA/&#x27;good.png&#x27;, output=OUT/&#x27;difference.png&#x27;)</code> — يضبط خطوة التهيئة أو متغيراً يستخدمه السطر التالي.</li><li value="16"><code>print(result.to_dict())</code> — يحوّل النتيجة إلى قاموس ويطبعها.</li></ol></details><details open><summary>مخرج التنفيذ</summary><pre><code>{
+  &quot;task&quot;: &quot;industry.defects&quot;,
+  &quot;data&quot;: {
+    &quot;candidate_count&quot;: 1,
+    &quot;changed_fraction&quot;: 0.05865478515625,
+    &quot;rows&quot;: [
+      {
+        &quot;x&quot;: 35,
+        &quot;y&quot;: 45,
+        &quot;width&quot;: 31,
+        &quot;height&quot;: 31
+      }
+    ],
+    &quot;mask_path&quot;: &quot;/tmp/tmpmz8qvmm3/outputs/difference.png&quot;
+  },
+  &quot;backend&quot;: &quot;opencv.aligned-reference-difference&quot;,
+  &quot;warnings&quot;: [
+    &quot;Difference candidates, NOT a semantic defect diagnosis or validated factory acceptance rule. Lighting, pose and alignment changes can cause false alarms. Requires a representative known-good reference.&quot;
+  ],
+  &quot;provenance&quot;: {
+    &quot;image_sha256&quot;: &quot;6911fb52847313078da43e08ebacb0b6bdefa9dc26cf6ed2e7ec9fd7ce4b2462&quot;,
+    &quot;reference_sha256&quot;: &quot;654ca623e95ef88d485f41afbdcb0085a04fbe615d335d1adcfae64e25e30d10&quot;,
+    &quot;library_version&quot;: &quot;0.3.0a1&quot;,
+    &quot;elapsed_seconds&quot;: 0.013167,
+    &quot;network_policy&quot;: &quot;explicit opt-in&quot;,
+    &quot;executed&quot;: true
+  },
+  &quot;schema_version&quot;: &quot;1.0&quot;
+}</code></pre></details><img loading="lazy" src="/static/difference.png" alt="Measured reference-image difference"></section><section class="card"><h2>البحث داخل المستندات</h2><p>نفّذ المثال ببياناته التعليمية أولاً. راجع المخرج، ثم استبدل البيانات وقيّم النتائج مستقلاً.</p><h3>document.insights</h3><pre><code>from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+from pathlib import Path
+import tempfile, threading
+from alfarouqai import AI, Client, Config, Scheduler, prepare_model
+from examples.guide_support import make_fixtures, media_fixtures, model_server, broker, modbus_server, create_onnx
+ROOT = Path.cwd()  # run from the unpacked AlFarouqAI directory
+PHOTO = ROOT/&#x27;identity/founder/khalid-salman-original.jpg&#x27;
+workspace = tempfile.TemporaryDirectory()
+DATA, OUT = make_fixtures(workspace.name)
+ai = Client()
+
+result = AI(&#x27;حلل هذا الملف واستخرج أهم المعلومات&#x27;, file=DATA/&#x27;note.txt&#x27;)
+print(result.to_dict())
+</code></pre><details><summary>شرح الأسطر</summary><ol><li value="1"><code>from pathlib import Path</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="2"><code>import sys</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="3"><code>sys.path.insert(0,str(Path(__file__).resolve().parents[2]))</code> — يضبط خطوة التهيئة أو متغيراً يستخدمه السطر التالي.</li><li value="4"><code>from pathlib import Path</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="5"><code>import tempfile, threading</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="6"><code>from alfarouqai import AI, Client, Config, Scheduler, prepare_model</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="7"><code>from examples.guide_support import make_fixtures, media_fixtures, model_server, broker, modbus_server, create_onnx</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="8"><code>ROOT = Path.cwd()  # run from the unpacked AlFarouqAI directory</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="9"><code>PHOTO = ROOT/&#x27;identity/founder/khalid-salman-original.jpg&#x27;</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="10"><code>workspace = tempfile.TemporaryDirectory()</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="11"><code>DATA, OUT = make_fixtures(workspace.name)</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="12"><code>ai = Client()</code> — يضبط خطوة التهيئة أو متغيراً يستخدمه السطر التالي.</li><li value="14"><code>result = AI(&#x27;حلل هذا الملف واستخرج أهم المعلومات&#x27;, file=DATA/&#x27;note.txt&#x27;)</code> — يشغّل الخدمة بالمدخلات الموضحة ويحفظ كائن Result.</li><li value="15"><code>print(result.to_dict())</code> — يحوّل النتيجة إلى قاموس ويطبعها.</li></ol></details><details open><summary>مخرج التنفيذ</summary><pre><code>{
+  &quot;task&quot;: &quot;document.insights&quot;,
+  &quot;data&quot;: {
+    &quot;characters&quot;: 117,
+    &quot;words&quot;: 18,
+    &quot;summary&quot;: &quot;AlFarouq AI helps students use Python. Temperature sensors measure heat. خالد سلمان مؤسس المشروع.&quot;,
+    &quot;keywords&quot;: [
+      [
+        &quot;alfarouq&quot;,
+        1
+      ],
+      [
+        &quot;ai&quot;,
+        1
+      ],
+      [
+        &quot;helps&quot;,
+        1
+      ],
+      [
+        &quot;students&quot;,
+        1
+      ],
+      [
+        &quot;use&quot;,
+        1
+      ],
+      [
+        &quot;python&quot;,
+        1
+      ],
+      [
+        &quot;temperature&quot;,
+        1
+      ],
+      [
+        &quot;sensors&quot;,
+        1
+      ],
+      [
+        &quot;measure&quot;,
+        1
+      ],
+      [
+        &quot;heat&quot;,
+        1
+      ],
+      [
+        &quot;خالد&quot;,
+        1
+      ],
+      [
+        &quot;سلمان&quot;,
+        1
+      ]
+    ],
+    &quot;dates_found&quot;: [
+      &quot;2026-11-16&quot;
+    ],
+    &quot;emails_found&quot;: []
+  },
+  &quot;backend&quot;: &quot;stdlib.text+extractive-statistics&quot;,
+  &quot;warnings&quot;: [
+    &quot;Text extraction only; scanned PDFs need OCR, formulas are not recalculated, complex layout may be lost.&quot;,
+    &quot;Extractive information only, not legal/clinical interpretation or automatic scanned-PDF OCR.&quot;
+  ],
+  &quot;provenance&quot;: {
+    &quot;input_sha256&quot;: &quot;5096ad5eb86a69e21ae380117d863c2734471d3bcfa065caa533594d441cf31f&quot;,
+    &quot;library_version&quot;: &quot;0.3.0a1&quot;,
+    &quot;elapsed_seconds&quot;: 0.001093,
+    &quot;network_policy&quot;: &quot;explicit opt-in&quot;,
+    &quot;executed&quot;: true
+  },
+  &quot;schema_version&quot;: &quot;1.0&quot;
+}</code></pre></details><h3>document.search</h3><pre><code>from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+from pathlib import Path
+import tempfile, threading
+from alfarouqai import AI, Client, Config, Scheduler, prepare_model
+from examples.guide_support import make_fixtures, media_fixtures, model_server, broker, modbus_server, create_onnx
+ROOT = Path.cwd()  # run from the unpacked AlFarouqAI directory
+PHOTO = ROOT/&#x27;identity/founder/khalid-salman-original.jpg&#x27;
+workspace = tempfile.TemporaryDirectory()
+DATA, OUT = make_fixtures(workspace.name)
+ai = Client()
+
+result = ai.run(&#x27;document.search&#x27;, document=DATA/&#x27;note.txt&#x27;, query=&#x27;Python&#x27;)
+print(result.to_dict())
+</code></pre><details><summary>شرح الأسطر</summary><ol><li value="1"><code>from pathlib import Path</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="2"><code>import sys</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="3"><code>sys.path.insert(0,str(Path(__file__).resolve().parents[2]))</code> — يضبط خطوة التهيئة أو متغيراً يستخدمه السطر التالي.</li><li value="4"><code>from pathlib import Path</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="5"><code>import tempfile, threading</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="6"><code>from alfarouqai import AI, Client, Config, Scheduler, prepare_model</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="7"><code>from examples.guide_support import make_fixtures, media_fixtures, model_server, broker, modbus_server, create_onnx</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="8"><code>ROOT = Path.cwd()  # run from the unpacked AlFarouqAI directory</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="9"><code>PHOTO = ROOT/&#x27;identity/founder/khalid-salman-original.jpg&#x27;</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="10"><code>workspace = tempfile.TemporaryDirectory()</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="11"><code>DATA, OUT = make_fixtures(workspace.name)</code> — يجهّز مساراً أو بيانات أمثلة محلية؛ استبدله بملفاتك عند التطبيق.</li><li value="12"><code>ai = Client()</code> — يضبط خطوة التهيئة أو متغيراً يستخدمه السطر التالي.</li><li value="14"><code>result = ai.run(&#x27;document.search&#x27;, document=DATA/&#x27;note.txt&#x27;, query=&#x27;Python&#x27;)</code> — يشغّل الخدمة بالمدخلات الموضحة ويحفظ كائن Result.</li><li value="15"><code>print(result.to_dict())</code> — يحوّل النتيجة إلى قاموس ويطبعها.</li></ol></details><details open><summary>مخرج التنفيذ</summary><pre><code>{
+  &quot;task&quot;: &quot;document.search&quot;,
+  &quot;data&quot;: {
+    &quot;query&quot;: &quot;Python&quot;,
+    &quot;rows&quot;: [
+      {
+        &quot;id&quot;: 0,
+        &quot;source&quot;: &quot;/tmp/tmp55yahpq5/data/note.txt&quot;,
+        &quot;start&quot;: 0,
+        &quot;end&quot;: 117,
+        &quot;text&quot;: &quot;AlFarouq AI helps students use Python. Temperature sensors measure heat.\nخالد سلمان مؤسس المشروع. التاريخ 2026-11-16.&quot;,
+        &quot;score&quot;: 0.23570226039551587
+      }
+    ]
+  },
+  &quot;backend&quot;: &quot;stdlib.lexical-tfidf-cosine&quot;,
+  &quot;warnings&quot;: [
+    &quot;Lexical retrieval, not semantic embeddings. No generated answer was fabricated.&quot;
+  ],
+  &quot;provenance&quot;: {
+    &quot;library_version&quot;: &quot;0.3.0a1&quot;,
+    &quot;elapsed_seconds&quot;: 0.000705,
+    &quot;network_policy&quot;: &quot;explicit opt-in&quot;,
+    &quot;executed&quot;: true
+  },
+  &quot;schema_version&quot;: &quot;1.0&quot;
+}</code></pre></details></section>

@@ -1,0 +1,78 @@
+<h1>integrations.py</h1><pre><code># Copyright (c) 2026 Khalid Salman. SPDX-License-Identifier: Apache-2.0
+&quot;&quot;&quot;Explicitly approved MQTT/serial I/O and tests of trusted user projects.&quot;&quot;&quot;
+from pathlib import Path
+import ipaddress
+import json
+import subprocess
+import sys
+import tempfile
+import time
+from .core import Result, ConsentRequired, ValidationError, require
+
+
+def _network(host,config):
+    if not config.allow_network:raise ConsentRequired(&#x27;MQTT requires explicit allow_network=True&#x27;)
+    local=host in (&#x27;localhost&#x27;,&#x27;127.0.0.1&#x27;,&#x27;::1&#x27;)
+    if not local and not config.allow_remote:raise ConsentRequired(&#x27;Remote MQTT requires allow_remote=True; TLS is enforced&#x27;)
+    return local
+
+
+def mqtt_publish(*,host,topic,message,config,port=1883,consent=False):
+    if consent is not True:raise ConsentRequired(&#x27;Publishing can trigger physical actuators. Explicit consent=True required; not callable by autonomous default tools.&#x27;)
+    local=_network(host,config)
+    if not topic or any(c in topic for c in &#x27;#+\0&#x27;) or len(topic)&gt;500 or not 1&lt;=port&lt;=65535:raise ValidationError(&#x27;Invalid MQTT topic/port&#x27;)
+    raw=json.dumps(message,ensure_ascii=False) if not isinstance(message,str) else message
+    if len(raw.encode())&gt;100_000:raise ValidationError(&#x27;MQTT message too large&#x27;)
+    mqtt=require(&#x27;paho.mqtt.client&#x27;,&#x27;iot&#x27;)
+    client=mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+    if not local:client.tls_set()
+    try:
+        client.connect(host,port,keepalive=20);client.loop_start()
+        info=client.publish(topic,raw,qos=1,retain=False);info.wait_for_publish(timeout=config.timeout)
+        if not info.is_published():raise ValidationError(&#x27;MQTT publish was not acknowledged&#x27;)
+    finally:client.disconnect();client.loop_stop()
+    return Result(&#x27;iot.mqtt.publish&#x27;,{&#x27;topic&#x27;:topic,&#x27;bytes&#x27;:len(raw.encode()),&#x27;acknowledged&#x27;:True},&#x27;paho-mqtt.qos1&#x27;,[&#x27;Broker acknowledgement is NOT evidence that a physical device acted successfully.&#x27;])
+
+
+def mqtt_read(*,host,topic,config,port=1883,max_messages=1,duration=3):
+    local=_network(host,config)
+    if not topic or len(topic)&gt;500 or &#x27;\0&#x27; in topic or not 1&lt;=port&lt;=65535 or type(max_messages)is not int or not 1&lt;=max_messages&lt;=100 or not 0&lt;float(duration)&lt;=30:raise ValidationError(&#x27;Invalid MQTT read parameters&#x27;)
+    mqtt=require(&#x27;paho.mqtt.client&#x27;,&#x27;iot&#x27;);client=mqtt.Client(mqtt.CallbackAPIVersion.VERSION2);rows=[]
+    def connected(c,u,flags,code,properties):
+        if code==0:c.subscribe(topic,qos=1)
+    def message(c,u,msg):
+        if len(msg.payload)&lt;=100_000 and len(rows)&lt;max_messages:rows.append({&#x27;topic&#x27;:msg.topic,&#x27;payload&#x27;:msg.payload.decode(&#x27;utf-8&#x27;,errors=&#x27;replace&#x27;),&#x27;qos&#x27;:msg.qos})
+    client.on_connect=connected;client.on_message=message
+    if not local:client.tls_set()
+    try:
+        client.connect(host,port,keepalive=20);client.loop_start();deadline=time.monotonic()+float(duration)
+        while len(rows)&lt;max_messages and time.monotonic()&lt;deadline:time.sleep(.02)
+    finally:client.disconnect();client.loop_stop()
+    return Result(&#x27;iot.mqtt.read&#x27;,{&#x27;rows&#x27;:rows,&#x27;timed_out&#x27;:len(rows)&lt;max_messages},&#x27;paho-mqtt.subscribe&#x27;,[&#x27;Only messages actually received are returned. Local broker tests do not prove physical sensor integration.&#x27;])
+
+
+def serial_exchange(*,port,config,baudrate=9600,read_bytes=128,command=None,consent=False):
+    if consent is not True:raise ConsentRequired(&#x27;Serial I/O can control a robot or device. Review wiring/protocol and explicitly pass consent=True.&#x27;)
+    if &#x27;://&#x27; in port or type(read_bytes)is not int or not 1&lt;=read_bytes&lt;=4096 or baudrate not in (1200,2400,4800,9600,19200,38400,57600,115200):raise ValidationError(&#x27;Local serial port and bounded read/approved baudrate required&#x27;)
+    if command is not None and (not isinstance(command,str) or len(command.encode())&gt;1024):raise ValidationError(&#x27;Command must be a string &lt;=1024 bytes&#x27;)
+    serial=require(&#x27;serial&#x27;,&#x27;iot&#x27;)
+    with serial.Serial(port,baudrate=baudrate,timeout=min(config.timeout,5),write_timeout=min(config.timeout,5)) as stream:
+        count=stream.write(command.encode()) if command is not None else 0
+        stream.flush();received=stream.read(read_bytes)
+    return Result(&#x27;robotics.serial&#x27;,{&#x27;port&#x27;:port,&#x27;written_bytes&#x27;:count,&#x27;received_hex&#x27;:received.hex(),&#x27;text&#x27;:received.decode(&#x27;utf-8&#x27;,errors=&#x27;replace&#x27;)},&#x27;pyserial.local-port&#x27;,[&#x27;Raw serial transport only, not robot kinematics/navigation or safety certification. A successful write does not prove an actuator state.&#x27;])
+
+
+def code_test(*,path,config,consent=False):
+    if consent is not True:raise ConsentRequired(&#x27;Testing executes user Python with OS privileges. Only trusted projects, explicit consent=True, and a separate disposable environment; this is NOT a security sandbox.&#x27;)
+    root=Path(path).resolve()
+    if not root.is_dir():raise ValidationError(&#x27;Test project directory does not exist&#x27;)
+    tests=list(root.glob(&#x27;test*.py&#x27;))
+    if not tests or len(tests)&gt;100:raise ValidationError(&#x27;Need 1..100 top-level unittest test*.py files&#x27;)
+    with tempfile.TemporaryFile(mode=&#x27;w+&#x27;,encoding=&#x27;utf-8&#x27;) as output:
+        try:
+            p=subprocess.run([sys.executable,&#x27;-I&#x27;,&#x27;-m&#x27;,&#x27;unittest&#x27;,&#x27;discover&#x27;,&#x27;-s&#x27;,str(root),&#x27;-p&#x27;,&#x27;test*.py&#x27;,&#x27;-v&#x27;],cwd=root,stdout=output,stderr=subprocess.STDOUT,timeout=min(config.timeout,120),shell=False)
+            timed_out=False;returncode=p.returncode
+        except subprocess.TimeoutExpired:timed_out=True;returncode=None
+        output.seek(0,2);size=output.tell();output.seek(max(0,size-16000));log=output.read()
+    return Result(&#x27;code.test&#x27;,{&#x27;returncode&#x27;:returncode,&#x27;passed&#x27;:returncode==0 and not timed_out,&#x27;timed_out&#x27;:timed_out,&#x27;log&#x27;:log},&#x27;python.unittest.subprocess&#x27;,[&#x27;Trusted-code runner only. Isolation flag and timeout do NOT block network/filesystem access or child-process side effects.&#x27;])
+</code></pre>

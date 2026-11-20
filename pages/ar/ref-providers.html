@@ -1,0 +1,64 @@
+<h1>providers.py</h1><pre><code># Copyright (c) 2026 Khalid Salman. SPDX-License-Identifier: Apache-2.0
+&quot;&quot;&quot;Opt-in local Ollama transport. No network calls on import.&quot;&quot;&quot;
+from __future__ import annotations
+import base64
+import json
+import urllib.error
+import urllib.parse
+import urllib.request
+from .core import AlFarouqError, ConsentRequired, Result, ValidationError, input_file
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ConsentRequired(&#x27;HTTP redirects are disabled; configure the intended endpoint explicitly&#x27;)
+
+
+def ollama_request(config, endpoint, payload):
+    if not config.allow_network:
+        raise ConsentRequired(&#x27;Network disabled, including localhost. Set Config(allow_network=True) to contact your Ollama server.&#x27;)
+    parsed = urllib.parse.urlsplit(config.ollama_url)
+    if parsed.scheme not in (&#x27;http&#x27;, &#x27;https&#x27;) or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in (&#x27;&#x27;, &#x27;/&#x27;):
+        raise ValidationError(&#x27;Ollama URL must be a clean http(s) origin without credentials or path&#x27;)
+    if parsed.hostname not in (&#x27;localhost&#x27;, &#x27;127.0.0.1&#x27;, &#x27;::1&#x27;):
+        if not config.allow_remote:
+            raise ConsentRequired(&#x27;Remote origin disabled. Explicit allow_remote=True is required to send inputs outside loopback.&#x27;)
+        if parsed.scheme != &#x27;https&#x27;:
+            raise ValidationError(&#x27;Remote Ollama connections require HTTPS&#x27;)
+    if not config.model or config.model.endswith(&#x27;-cloud&#x27;):
+        raise ValidationError(&#x27;An explicitly chosen locally installed model is required; -cloud model suffix is blocked&#x27;)
+    raw = json.dumps(payload, ensure_ascii=False).encode()
+    if len(raw) &gt; config.max_input_bytes*2:
+        raise ValidationError(&#x27;Request exceeds budget&#x27;)
+    request = urllib.request.Request(config.ollama_url.rstrip(&#x27;/&#x27;) + endpoint, data=raw, headers={&#x27;Content-Type&#x27;: &#x27;application/json&#x27;})
+    # Disable environment proxy discovery: local/private text must not leak to a proxy.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    try:
+        with opener.open(request, timeout=config.timeout) as response:
+            content = response.read(config.max_input_bytes+1)
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise AlFarouqError(f&#x27;Ollama request failed: {type(exc).__name__}; verify server, model and timeout&#x27;) from exc
+    if len(content) &gt; config.max_input_bytes:
+        raise ValidationError(&#x27;Response exceeds budget&#x27;)
+    try:
+        return json.loads(content)
+    except (ValueError, UnicodeError) as exc:
+        raise ValidationError(&#x27;Ollama response is not valid JSON&#x27;) from exc
+
+
+def chat(*, prompt, config, system=None, image=None, **kwargs):
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise ValidationError(&#x27;Nonempty prompt required&#x27;)
+    messages = []
+    if system:
+        messages.append({&#x27;role&#x27;: &#x27;system&#x27;, &#x27;content&#x27;: system})
+    message = {&#x27;role&#x27;: &#x27;user&#x27;, &#x27;content&#x27;: prompt}
+    if image:
+        p = input_file(image, config)
+        message[&#x27;images&#x27;] = [base64.b64encode(p.read_bytes()).decode(&#x27;ascii&#x27;)]
+    messages.append(message)
+    response = ollama_request(config, &#x27;/api/chat&#x27;, {&#x27;model&#x27;: config.model, &#x27;messages&#x27;: messages, &#x27;stream&#x27;: False, &#x27;options&#x27;: {&#x27;temperature&#x27;: 0}})
+    if not isinstance(response.get(&#x27;message&#x27;), dict) or not isinstance(response[&#x27;message&#x27;].get(&#x27;content&#x27;), str):
+        raise ValidationError(&#x27;Ollama response missing message.content&#x27;)
+    return Result(&#x27;llm.chat&#x27;, {&#x27;text&#x27;: response[&#x27;message&#x27;][&#x27;content&#x27;], &#x27;model&#x27;: response.get(&#x27;model&#x27;, config.model), &#x27;done&#x27;: response.get(&#x27;done&#x27;)}, &#x27;ollama&#x27;, [&#x27;Generated content may be incorrect. Verify citations and code. Ollama must be configured to avoid cloud-backed aliases.&#x27;], {&#x27;endpoint&#x27;: config.ollama_url, &#x27;model&#x27;: config.model})
+</code></pre>

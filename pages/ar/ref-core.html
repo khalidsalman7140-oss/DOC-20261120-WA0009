@@ -1,0 +1,244 @@
+<h1>core.py</h1><pre><code># Copyright (c) 2026 Khalid Salman. SPDX-License-Identifier: Apache-2.0
+&quot;&quot;&quot;Public contracts, bounded inputs, explicit configuration and portable exports.&quot;&quot;&quot;
+from __future__ import annotations
+import csv
+import hashlib
+import html
+import importlib
+import importlib.metadata
+import json
+import math
+import os
+import tempfile
+import time
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+__version__ = &#x27;0.3.0a1&#x27;
+
+class AlFarouqError(Exception):
+    &quot;&quot;&quot;Actionable base exception; never converted to a fake success.&quot;&quot;&quot;
+
+class ValidationError(AlFarouqError):
+    pass
+
+class MissingDependency(AlFarouqError):
+    pass
+
+class ConsentRequired(AlFarouqError):
+    pass
+
+class UnsupportedTask(AlFarouqError):
+    pass
+
+
+def require(module: str, extra: str):
+    if module in (&#x27;transformers&#x27;, &#x27;sentence_transformers&#x27;):
+        # These adapters are PyTorch-specific; avoid accidental Keras backend imports.
+        os.environ.setdefault(&#x27;USE_TF&#x27;, &#x27;0&#x27;)
+    try:
+        return importlib.import_module(module)
+    except ImportError as exc:
+        raise MissingDependency(f&quot;Install the optional &#x27;{extra}&#x27; extra in your chosen environment: from this checkout use: pip install &#x27;.[{extra}]&#x27;. Nothing was installed automatically.&quot;) from exc
+
+
+@dataclass(frozen=True)
+class Config:
+    &quot;&quot;&quot;Local-only defaults. Model locations must be supplied explicitly.&quot;&quot;&quot;
+    max_input_bytes: int = 20_000_000
+    max_rows: int = 100_000
+    max_video_frames: int = 300
+    max_agent_steps: int = 12
+    timeout: float = 60.0
+    ollama_url: str = &#x27;http://127.0.0.1:11434&#x27;
+    model: str | None = None
+    allow_network: bool = False
+    allow_remote: bool = False
+    allow_model_download: bool = False
+    verbose: bool = False
+
+    def __post_init__(self):
+        for name in (&#x27;max_input_bytes&#x27;, &#x27;max_rows&#x27;, &#x27;max_video_frames&#x27;, &#x27;max_agent_steps&#x27;):
+            if type(getattr(self, name)) is not int or getattr(self, name) &lt;= 0:
+                raise ValidationError(f&#x27;{name} must be a positive integer&#x27;)
+        if not isinstance(self.timeout, (int, float)) or not math.isfinite(self.timeout) or self.timeout &lt;= 0:
+            raise ValidationError(&#x27;timeout must be finite and positive&#x27;)
+        for name in (&#x27;allow_network&#x27;, &#x27;allow_remote&#x27;, &#x27;allow_model_download&#x27;, &#x27;verbose&#x27;):
+            if type(getattr(self, name)) is not bool:
+                raise ValidationError(f&#x27;{name} must be a boolean, not a string&#x27;)
+        if not isinstance(self.ollama_url, str) or (self.model is not None and not isinstance(self.model, str)):
+            raise ValidationError(&#x27;ollama_url and model must be strings (model may be None)&#x27;)
+
+    @classmethod
+    def load(cls, path):
+        data = json.loads(Path(path).read_text(encoding=&#x27;utf-8&#x27;))
+        if not isinstance(data, dict):
+            raise ValidationError(&#x27;Config must be a JSON object&#x27;)
+        unknown = set(data) - set(cls.__dataclass_fields__)
+        if unknown:
+            raise ValidationError(f&#x27;Unknown config keys: {sorted(unknown)}&#x27;)
+        return cls(**data)
+
+    def save(self, path):
+        return atomic_write(path, json.dumps(asdict(self), indent=2), overwrite=False)
+
+
+def atomic_write(path, text: str, *, overwrite=False):
+    &quot;&quot;&quot;Exclusive creation by default; existing user files are never silently replaced.&quot;&quot;&quot;
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not overwrite:
+        with path.open(&#x27;x&#x27;, encoding=&#x27;utf-8&#x27;, newline=&#x27;&#x27;) as stream:
+            stream.write(text)
+        return path
+    fd, name = tempfile.mkstemp(prefix=&#x27;.alfarouq-&#x27;, dir=path.parent)
+    try:
+        with os.fdopen(fd, &#x27;w&#x27;, encoding=&#x27;utf-8&#x27;, newline=&#x27;&#x27;) as stream:
+            stream.write(text)
+        os.replace(name, path)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+    return path
+
+
+def input_file(path, config: Config):
+    p = Path(path).expanduser()
+    if not p.is_file():
+        raise ValidationError(f&#x27;Input file not found: {p}&#x27;)
+    if p.stat().st_size &gt; config.max_input_bytes:
+        raise ValidationError(f&#x27;Input exceeds {config.max_input_bytes} bytes&#x27;)
+    return p
+
+
+def fingerprint(path):
+    digest = hashlib.sha256()
+    with Path(path).open(&#x27;rb&#x27;) as stream:
+        for block in iter(lambda: stream.read(65536), b&#x27;&#x27;):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def clean_json(value):
+    if isinstance(value, dict):
+        return {str(k): clean_json(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [clean_json(v) for v in value]
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if hasattr(value, &#x27;tolist&#x27;):
+        return clean_json(value.tolist())
+    if hasattr(value, &#x27;item&#x27;):
+        return clean_json(value.item())
+    if isinstance(value, Path):
+        return str(value)
+    return value
+
+
+@dataclass
+class Result:
+    task: str
+    data: dict
+    backend: str
+    warnings: list[str] = field(default_factory=list)
+    provenance: dict = field(default_factory=dict)
+    schema_version: str = &#x27;1.0&#x27;
+
+    def to_dict(self):
+        return clean_json(asdict(self))
+
+    def export(self, path, *, overwrite=False):
+        &quot;&quot;&quot;JSON/Markdown/HTML/TXT reports; CSV contains data.rows or scalar fields.&quot;&quot;&quot;
+        import io
+        path = Path(path)
+        ext = path.suffix.lower()
+        obj = self.to_dict()
+        raw = json.dumps(obj, ensure_ascii=False, indent=2, allow_nan=False)
+        if ext == &#x27;.json&#x27;:
+            text = raw
+        elif ext in (&#x27;.md&#x27;, &#x27;.txt&#x27;):
+            text = f&#x27;# AlFarouq AI — {self.task}\n\nBackend: {self.backend}\n\n```json\n{raw}\n```\n&#x27;
+        elif ext == &#x27;.html&#x27;:
+            text = &#x27;&lt;!doctype html&gt;&lt;html lang=&quot;en&quot;&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;title&gt;AlFarouq AI report&lt;/title&gt;&lt;style&gt;body{max-width:1050px;margin:3em auto;font:16px system-ui;padding:1em}pre{white-space:pre-wrap;background:#f1f5f9;padding:1em}&lt;/style&gt;&lt;h1&gt;AlFarouq AI&lt;/h1&gt;&lt;pre&gt;&#x27; + html.escape(raw) + &#x27;&lt;/pre&gt;&lt;/html&gt;&#x27;
+        elif ext == &#x27;.csv&#x27;:
+            rows = self.data.get(&#x27;rows&#x27;)
+            if rows is None:
+                rows = [{&#x27;key&#x27;: k, &#x27;value&#x27;: v if isinstance(v, (str, int, float, bool)) else json.dumps(clean_json(v), ensure_ascii=False)} for k, v in self.data.items()]
+            if not isinstance(rows, list) or any(not isinstance(r, dict) for r in rows):
+                raise ValidationError(&#x27;CSV export needs a list of dictionaries in data.rows&#x27;)
+            keys = list(dict.fromkeys(k for row in rows for k in row))
+            stream = io.StringIO(newline=&#x27;&#x27;)
+            writer = csv.DictWriter(stream, fieldnames=keys)
+            writer.writeheader()
+            for row in rows:
+                safe = {}
+                for k, v in row.items():
+                    if isinstance(v, (dict, list, tuple)):
+                        v = json.dumps(clean_json(v), ensure_ascii=False)
+                    # Spreadsheet formula injection protection, including prefixed whitespace.
+                    if isinstance(v, str) and v.lstrip().startswith((&#x27;=&#x27;, &#x27;+&#x27;, &#x27;-&#x27;, &#x27;@&#x27;)):
+                        v = &quot;&#x27;&quot; + v
+                    safe[k] = v
+                writer.writerow(safe)
+            text = stream.getvalue()
+        else:
+            raise ValidationError(&#x27;Supported exports: .json .csv .md .html .txt&#x27;)
+        return atomic_write(path, text, overwrite=overwrite)
+
+
+@dataclass(frozen=True)
+class Capability:
+    name: str
+    handler: Callable
+    description: str
+    required: tuple[str, ...] = ()
+    extra: str | None = None
+    status: str = &#x27;implemented&#x27;
+
+
+class Registry:
+    def __init__(self):
+        self._items: dict[str, Capability] = {}
+
+    def register(self, capability: Capability):
+        if capability.name in self._items:
+            raise ValidationError(f&#x27;Duplicate capability: {capability.name}&#x27;)
+        self._items[capability.name] = capability
+
+    def get(self, name):
+        if name not in self._items:
+            raise UnsupportedTask(f&#x27;Unknown capability {name!r}; inspect Client.capabilities()&#x27;)
+        return self._items[name]
+
+    def list(self):
+        return [{&#x27;name&#x27;: c.name, &#x27;description&#x27;: c.description, &#x27;required&#x27;: list(c.required), &#x27;extra&#x27;: c.extra, &#x27;status&#x27;: c.status} for c in self._items.values()]
+
+    def load_plugins(self, *, consent=False):
+        if not consent:
+            raise ConsentRequired(&#x27;Plugins execute installed Python code. Pass consent=True only for trusted plugins.&#x27;)
+        eps = importlib.metadata.entry_points(group=&#x27;alfarouqai.plugins&#x27;)
+        names = []
+        for ep in eps:
+            ep.load()(self)
+            names.append(ep.name)
+        return names
+
+
+def timed_result(capability, inputs, config):
+    import inspect
+    started = time.perf_counter()
+    signature = inspect.signature(capability.handler)
+    permitted = {name for name, param in signature.parameters.items() if name != &#x27;config&#x27; and param.kind not in (param.VAR_POSITIONAL, param.VAR_KEYWORD)}
+    unknown = set(inputs) - permitted
+    if unknown:
+        raise ValidationError(f&#x27;Unknown inputs for {capability.name}: {sorted(unknown)}&#x27;)
+    for name in capability.required:
+        if name not in inputs or inputs[name] is None:
+            raise ValidationError(f&#x27;{capability.name} requires {name!r}&#x27;)
+    result = capability.handler(config=config, **inputs)
+    if not isinstance(result, Result):
+        raise ValidationError(&#x27;Capability must return a Result&#x27;)
+    result.provenance.update({&#x27;library_version&#x27;: __version__, &#x27;elapsed_seconds&#x27;: round(time.perf_counter() - started, 6), &#x27;network_policy&#x27;: &#x27;explicit opt-in&#x27;, &#x27;executed&#x27;: True})
+    return result
+</code></pre>

@@ -1,0 +1,665 @@
+<h1>api.md</h1><pre><code># API reference
+
+Signatures generated from actual handlers. Client supplies Config.
+
+[Guide](guide.md) · [Capabilities](capabilities.md)
+
+```python
+AI(prompt, *, config=None, **inputs) -&gt; Result
+Client(config=None, registry=None)
+Client.run(task, **inputs) -&gt; Result
+Client.plan(prompt, **inputs) -&gt; dict
+Client.train(data=..., target=..., problem=...) -&gt; TrainedModel
+Result.export(path, *, overwrite=False) -&gt; Path
+KnowledgeBase(chunk_size=800, overlap=100)
+AgentTeam(client=None, allowed_tasks=None, workers=1)
+```
+
+## `text.analyze`
+
+Extractive Arabic/English text statistics and summary
+
+```python
+client.run(&#x27;text.analyze&#x27;, text=...)
+```
+
+Extra: `core`. Required: `text`.
+
+## `data.profile`
+
+Profile a UTF-8 CSV with missing values and numeric statistics
+
+```python
+client.run(&#x27;data.profile&#x27;, data=...)
+```
+
+Extra: `core`. Required: `data`.
+
+## `ml.train`
+
+Train/test a RandomForest with explicit target/problem
+
+```python
+client.run(&#x27;ml.train&#x27;, data=..., target=..., problem=..., test_size=0.25, seed=42)
+```
+
+Extra: `ml`. Required: `data, target, problem`.
+
+## `image.analyze`
+
+Local image statistics and frontal face detection
+
+```python
+client.run(&#x27;image.analyze&#x27;, image=..., detect_faces=True)
+```
+
+Extra: `vision`. Required: `image`.
+
+## `image.objects`
+
+General object detection using reviewed local model weights
+
+```python
+client.run(&#x27;image.objects&#x27;, image=..., model_path=...)
+```
+
+Extra: `objects`. Required: `image, model_path`.
+
+## `video.motion`
+
+Bounded frame-difference motion regions
+
+```python
+client.run(&#x27;video.motion&#x27;, video=..., min_area=300, max_frames=None)
+```
+
+Extra: `vision`. Required: `video`.
+
+## `audio.info`
+
+PCM WAV metadata
+
+```python
+client.run(&#x27;audio.info&#x27;, audio=...)
+```
+
+Extra: `core`. Required: `audio`.
+
+## `speech.transcribe`
+
+Whisper transcription with an explicit local model
+
+```python
+client.run(&#x27;speech.transcribe&#x27;, audio=..., model_path=None, language=None)
+```
+
+Extra: `speech`. Required: `audio`.
+
+## `document.read`
+
+Extract text from TXT/PDF/DOCX/XLSX
+
+```python
+client.run(&#x27;document.read&#x27;, document=...)
+```
+
+Extra: `documents`. Required: `document`.
+
+## `code.analyze`
+
+Non-executing Python AST and project review
+
+```python
+client.run(&#x27;code.analyze&#x27;, path=None, code=None)
+```
+
+Extra: `core`. Required: `see handler input rules`.
+
+## `security.logs`
+
+Defensive authentication log analysis
+
+```python
+client.run(&#x27;security.logs&#x27;, path=...)
+```
+
+Extra: `core`. Required: `path`.
+
+## `iot.analyze`
+
+Offline sensor time-series z-score anomaly flags
+
+```python
+client.run(&#x27;iot.analyze&#x27;, data=..., column=..., threshold=3.0)
+```
+
+Extra: `core`. Required: `data, column`.
+
+## `llm.chat`
+
+Opt-in Ollama text and supported vision chat
+
+```python
+client.run(&#x27;llm.chat&#x27;, prompt=..., system=None, image=None)
+```
+
+Extra: `core`. Required: `prompt`.
+
+## `local.generate`
+
+Generate text with a local trained causal language model
+
+```python
+client.run(&#x27;local.generate&#x27;, prompt=..., model_path=None, max_new_tokens=96)
+```
+
+Extra: `local`. Required: `prompt`.
+
+## `nlp.classify`
+
+Classify supplied text by model likelihood of candidate labels
+
+```python
+client.run(&#x27;nlp.classify&#x27;, text=..., labels=..., model_path=None)
+```
+
+Extra: `local`. Required: `text, labels`.
+
+## `code.generate`
+
+Generate untrusted Python code suggestions with a local LLM
+
+```python
+client.run(&#x27;code.generate&#x27;, prompt=..., model_path=None, max_new_tokens=160)
+```
+
+Extra: `local`. Required: `prompt`.
+
+## `code.repair`
+
+Suggest a code repair from supplied code and error
+
+```python
+client.run(&#x27;code.repair&#x27;, code=..., error=..., model_path=None, max_new_tokens=160)
+```
+
+Extra: `local`. Required: `code, error`.
+
+## `code.test`
+
+Run trusted unittest files with explicit OS-execution consent
+
+```python
+client.run(&#x27;code.test&#x27;, path=..., consent=False)
+```
+
+Extra: `core`. Required: `path`.
+
+## `document.summarize`
+
+Summarize extracted document text with a local trained LLM
+
+```python
+client.run(&#x27;document.summarize&#x27;, document=..., model_path=None, max_new_tokens=128)
+```
+
+Extra: `local`. Required: `document`.
+
+## `vision.detect`
+
+Detect COCO objects with pretrained TorchVision SSDlite
+
+```python
+client.run(&#x27;vision.detect&#x27;, image=..., threshold=0.4)
+```
+
+Extra: `torchvision`. Required: `image`.
+
+## `vision.classify`
+
+Classify images with pretrained MobileNet V3
+
+```python
+client.run(&#x27;vision.classify&#x27;, image=..., top_k=5)
+```
+
+Extra: `torchvision`. Required: `image`.
+
+## `vision.segment`
+
+Export a semantic class mask with pretrained LRASPP
+
+```python
+client.run(&#x27;vision.segment&#x27;, image=..., output=...)
+```
+
+Extra: `torchvision`. Required: `image, output`.
+
+## `vision.ocr`
+
+Recognize printed text with installed Tesseract language models
+
+```python
+client.run(&#x27;vision.ocr&#x27;, image=..., language=&#x27;eng&#x27;, psm=6)
+```
+
+Extra: `core`. Required: `image`.
+
+## `video.track`
+
+Detect objects and associate temporary track IDs across video
+
+```python
+client.run(&#x27;video.track&#x27;, video=..., max_frames=30, threshold=0.4)
+```
+
+Extra: `torchvision`. Required: `video`.
+
+## `speech.recognize`
+
+Transcribe speech with local CTranslate2 Whisper weights
+
+```python
+client.run(&#x27;speech.recognize&#x27;, audio=..., language=None, model_path=None)
+```
+
+Extra: `speech`. Required: `audio`.
+
+## `speech.synthesize`
+
+Synthesize an audible WAV using external espeak-ng
+
+```python
+client.run(&#x27;speech.synthesize&#x27;, text=..., output=..., voice=&#x27;en-us&#x27;, speed=150)
+```
+
+Extra: `core`. Required: `text, output`.
+
+## `deep.train`
+
+Train and evaluate a real multilayer PyTorch network
+
+```python
+client.run(&#x27;deep.train&#x27;, data=..., target=..., problem=..., epochs=80, hidden=(32, 16), seed=42)
+```
+
+Extra: `deep`. Required: `data, target, problem`.
+
+## `data.forecast`
+
+Fit a linear time trend with chronological validation
+
+```python
+client.run(&#x27;data.forecast&#x27;, data=..., column=..., horizon=5)
+```
+
+Extra: `ml`. Required: `data, column`.
+
+## `data.recommend`
+
+Recommend unseen items using collaborative cosine similarity
+
+```python
+client.run(&#x27;data.recommend&#x27;, data=..., user=..., user_column=..., item_column=..., rating_column=..., k=5)
+```
+
+Extra: `ml`. Required: `data, user, user_column, item_column, rating_column`.
+
+## `security.anomalies`
+
+Detect multivariate anomalies with IsolationForest
+
+```python
+client.run(&#x27;security.anomalies&#x27;, data=..., columns=..., contamination=0.1)
+```
+
+Extra: `ml`. Required: `data, columns`.
+
+## `rag.index`
+
+Extract a document and persist multilingual semantic embeddings
+
+```python
+client.run(&#x27;rag.index&#x27;, document=..., store=...)
+```
+
+Extra: `vector`. Required: `document, store`.
+
+## `rag.search.semantic`
+
+Search persisted semantic vectors with FAISS and source offsets
+
+```python
+client.run(&#x27;rag.search.semantic&#x27;, query=..., store=..., k=4)
+```
+
+Extra: `vector`. Required: `query, store`.
+
+## `rag.answer`
+
+Generate a source-returning answer from semantic retrieval
+
+```python
+client.run(&#x27;rag.answer&#x27;, question=..., store=..., model_path=None, k=3, min_score=0.2)
+```
+
+Extra: `vector`. Required: `question, store`.
+
+## `agents.llm`
+
+Use a local LLM to rank allowed tools and review actual results
+
+```python
+client.run(&#x27;agents.llm&#x27;, goal=..., inputs_by_task=..., model_path=None, max_steps=1)
+```
+
+Extra: `local`. Required: `goal, inputs_by_task`.
+
+## `automation.tick`
+
+Run due persisted local jobs once when the caller ticks
+
+```python
+client.run(&#x27;automation.tick&#x27;, store=..., now=None)
+```
+
+Extra: `core`. Required: `store`.
+
+## `iot.mqtt.publish`
+
+Publish an explicitly approved MQTT message and await broker ACK
+
+```python
+client.run(&#x27;iot.mqtt.publish&#x27;, host=..., topic=..., message=..., port=1883, consent=False)
+```
+
+Extra: `iot`. Required: `host, topic, message`.
+
+## `iot.mqtt.read`
+
+Read real MQTT messages from an explicitly configured broker
+
+```python
+client.run(&#x27;iot.mqtt.read&#x27;, host=..., topic=..., port=1883, max_messages=1, duration=3)
+```
+
+Extra: `iot`. Required: `host, topic`.
+
+## `robotics.serial`
+
+Exchange bounded data on a caller-approved local serial port
+
+```python
+client.run(&#x27;robotics.serial&#x27;, port=..., baudrate=9600, read_bytes=128, command=None, consent=False)
+```
+
+Extra: `iot`. Required: `port`.
+
+## `image.generate`
+
+Experimental local Stable Diffusion integration
+
+```python
+client.run(&#x27;image.generate&#x27;, prompt=..., model_path=..., output=..., steps=20, seed=42, consent=False)
+```
+
+Extra: `diffusion`. Required: `prompt, model_path, output`.
+
+## `video.generate`
+
+Experimental local CogVideoX integration
+
+```python
+client.run(&#x27;video.generate&#x27;, prompt=..., model_path=..., output=..., frames=17, steps=20, seed=42, consent=False)
+```
+
+Extra: `diffusion`. Required: `prompt, model_path, output`.
+
+## `arabic.process`
+
+Normalize, tokenize and optionally stem Arabic text
+
+```python
+client.run(&#x27;arabic.process&#x27;, text=..., stem=True)
+```
+
+Extra: `nlp`. Required: `text`.
+
+## `nlp.train`
+
+Train and evaluate a labeled Arabic/multilingual text classifier
+
+```python
+client.run(&#x27;nlp.train&#x27;, data=..., text_column=..., target=..., seed=42)
+```
+
+Extra: `ml`. Required: `data, text_column, target`.
+
+## `nlp.topics`
+
+Discover exploratory corpus topics using LDA
+
+```python
+client.run(&#x27;nlp.topics&#x27;, data=..., text_column=..., n_topics=3, top_words=8)
+```
+
+Extra: `ml`. Required: `data, text_column`.
+
+## `nlp.similarity`
+
+Rank text passages by lexical character TF-IDF similarity
+
+```python
+client.run(&#x27;nlp.similarity&#x27;, texts=..., query=..., k=5)
+```
+
+Extra: `ml`. Required: `texts, query`.
+
+## `sales.forecast`
+
+Aggregate calendar months and forecast sales using temporal baselines
+
+```python
+client.run(&#x27;sales.forecast&#x27;, data=..., date_column=None, value_column=None, horizon=1)
+```
+
+Extra: `ml`. Required: `data`.
+
+## `data.clean`
+
+Trim fields and remove exact duplicate CSV rows for review
+
+```python
+client.run(&#x27;data.clean&#x27;, data=...)
+```
+
+Extra: `core`. Required: `data`.
+
+## `data.group`
+
+Aggregate operational records by an explicit grouping column
+
+```python
+client.run(&#x27;data.group&#x27;, data=..., group_column=..., value_column=None)
+```
+
+Extra: `core`. Required: `data, group_column`.
+
+## `privacy.redact`
+
+Mask email/phone patterns without pretending full anonymization
+
+```python
+client.run(&#x27;privacy.redact&#x27;, text=...)
+```
+
+Extra: `core`. Required: `text`.
+
+## `finance.reconcile`
+
+Reconcile two keyed ledgers using exact decimal amounts
+
+```python
+client.run(&#x27;finance.reconcile&#x27;, left=..., right=..., key=..., amount_column=..., tolerance=0.01)
+```
+
+Extra: `core`. Required: `left, right, key, amount_column`.
+
+## `industry.sensors`
+
+Extract vibration/sensor statistics and explicitly sampled spectra
+
+```python
+client.run(&#x27;industry.sensors&#x27;, data=..., columns=..., sample_rate=None)
+```
+
+Extra: `ml`. Required: `data, columns`.
+
+## `industry.control`
+
+Screen measurements against separate baseline control limits
+
+```python
+client.run(&#x27;industry.control&#x27;, data=..., column=..., baseline=..., sigma=3.0)
+```
+
+Extra: `core`. Required: `data, column, baseline`.
+
+## `industry.production`
+
+Compute production yield, rejects and optional hourly throughput
+
+```python
+client.run(&#x27;industry.production&#x27;, data=..., total_column=..., good_column=..., operating_hours=None)
+```
+
+Extra: `core`. Required: `data, total_column, good_column`.
+
+## `industry.maintenance`
+
+Evaluate a supervised maintenance-label classifier on historical data
+
+```python
+client.run(&#x27;industry.maintenance&#x27;, data=..., target=...)
+```
+
+Extra: `ml`. Required: `data, target`.
+
+## `industry.defects`
+
+Locate aligned-reference image differences for quality screening
+
+```python
+client.run(&#x27;industry.defects&#x27;, image=..., reference=..., threshold=25, min_area=20, output=None)
+```
+
+Extra: `vision`. Required: `image, reference`.
+
+## `database.profile`
+
+Read SQLite schema and row counts without modifying the database
+
+```python
+client.run(&#x27;database.profile&#x27;, database=...)
+```
+
+Extra: `core`. Required: `database`.
+
+## `code.tests.generate`
+
+Generate untrusted unittest suggestions with syntax diagnostics
+
+```python
+client.run(&#x27;code.tests.generate&#x27;, code=..., model_path=None, max_new_tokens=160)
+```
+
+Extra: `local`. Required: `code`.
+
+## `api.schema`
+
+Build the authenticated text API OpenAPI schema
+
+```python
+client.run(&#x27;api.schema&#x27;, )
+```
+
+Extra: `api`. Required: `see handler input rules`.
+
+## `onnx.predict`
+
+Run reviewed local ONNX tensors with the CPU runtime
+
+```python
+client.run(&#x27;onnx.predict&#x27;, model_path=..., inputs=...)
+```
+
+Extra: `onnx`. Required: `model_path, inputs`.
+
+## `tensorflow.predict`
+
+Run a reviewed local single-output Keras model
+
+```python
+client.run(&#x27;tensorflow.predict&#x27;, model_path=..., inputs=...)
+```
+
+Extra: `tensorflow`. Required: `model_path, inputs`.
+
+## `llm.compatible`
+
+Call an explicitly approved OpenAI-compatible optional inference endpoint
+
+```python
+client.run(&#x27;llm.compatible&#x27;, prompt=..., endpoint=..., model=..., api_key_env=None, max_tokens=80)
+```
+
+Extra: `core`. Required: `prompt, endpoint, model`.
+
+## `iot.modbus.read`
+
+Read bounded holding registers from an approved local gateway
+
+```python
+client.run(&#x27;iot.modbus.read&#x27;, host=..., address=..., count=..., port=502, device_id=1)
+```
+
+Extra: `industrial`. Required: `host, address, count`.
+
+## `document.insights`
+
+Extract text, keywords, dates and an extractive summary from a file
+
+```python
+client.run(&#x27;document.insights&#x27;, document=...)
+```
+
+Extra: `documents`. Required: `document`.
+
+## `document.search`
+
+Search document passages lexically with source references
+
+```python
+client.run(&#x27;document.search&#x27;, document=..., query=..., k=3)
+```
+
+Extra: `documents`. Required: `document, query`.
+
+## `ai.search`
+
+Solve a bounded unit-cost grid shortest path with A-star
+
+```python
+client.run(&#x27;ai.search&#x27;, grid=..., start=..., goal=...)
+```
+
+Extra: `core`. Required: `grid, start, goal`.
+
+## Errors / الأخطاء
+
+`ValidationError`, `MissingDependency`, `ConsentRequired`, `UnsupportedTask` inherit `AlFarouqError`. Some engine exceptions propagate; check the guide and security policy.
+
+## Model adapter limits / حدود النماذج
+
+See the current capability-verification report for actual trained-weight tests versus experimental/legacy adapter-only paths.
+</code></pre>

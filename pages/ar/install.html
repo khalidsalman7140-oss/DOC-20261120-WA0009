@@ -1,0 +1,10 @@
+<h1>التثبيت والتشغيل</h1><pre><code>python -m venv .venv
+# Linux/macOS: source .venv/bin/activate
+# Windows: .\.venv\Scripts\Activate.ps1
+python -m pip install &quot;alfarouqai==0.3.0a1&quot;
+python -m alfarouqai --version</code></pre><pre><code>python -m pip install &quot;alfarouqai[ml,nlp]==0.3.0a1&quot;
+# From unpacked project: python -m pip install .
+# From dist: python -m pip install dist/alfarouqai-0.3.0a1-py3-none-any.whl</code></pre><pre><code>from alfarouqai import AI
+r = AI(&quot;حلل هذا النص&quot;, text=&quot;الذكاء الاصطناعي يساعد الطلاب.&quot;)
+print(r.to_dict())
+r.export(&quot;report.json&quot;)</code></pre><details><summary>شرح الأسطر</summary><ol><li value="1"><code>from alfarouqai import AI</code> — يستورد الأسماء المستخدمة لاحقاً.</li><li value="2"><code>r = AI(&quot;حلل هذا النص&quot;, text=&quot;الذكاء الاصطناعي يساعد الطلاب.&quot;)</code> — يشغّل الخدمة بالمدخلات الموضحة ويحفظ كائن Result.</li><li value="3"><code>print(r.to_dict())</code> — يحوّل النتيجة إلى قاموس ويطبعها.</li><li value="4"><code>r.export(&quot;report.json&quot;)</code> — يضبط خطوة التهيئة أو متغيراً يستخدمه السطر التالي.</li></ol></details><p>Python 3.10+ هدف الحزمة؛ التحقق المحلي Linux/Python 3.12. في VS Code/PyCharm اختر مفسر البيئة، وفي Jupyter/Colab/Kaggle ثبّت داخل النواة بـ %pip. دعم المنصات ليس مصفوفة تنفيذ مختبرة.</p><a href="/ar/sources">المصدر والتوثيق</a>

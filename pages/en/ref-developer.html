@@ -1,0 +1,48 @@
+<h1>developer.py</h1><pre><code># Copyright (c) 2026 Khalid Salman. SPDX-License-Identifier: Apache-2.0
+&quot;&quot;&quot;Read-only DB inspection, safe API scaffolding, and untrusted test suggestions.&quot;&quot;&quot;
+from pathlib import Path
+import ast
+import json
+import sqlite3
+import time
+from .core import Result,ValidationError,input_file
+
+
+def database_profile(*,database,config):
+    p=input_file(database,config).resolve();deadline=time.monotonic()+config.timeout
+    connection=sqlite3.connect(p.as_uri()+&#x27;?mode=ro&#x27;,uri=True)
+    connection.enable_load_extension(False);connection.execute(&#x27;PRAGMA query_only=ON&#x27;)
+    connection.set_progress_handler(lambda:1 if time.monotonic()&gt;deadline else 0,1000)
+    try:
+        tables=connection.execute(&quot;SELECT name FROM sqlite_master WHERE type=&#x27;table&#x27; AND name NOT LIKE &#x27;sqlite_%&#x27; ORDER BY name LIMIT 201&quot;).fetchall()
+        if len(tables)&gt;200:raise ValidationError(&#x27;Database table budget exceeded&#x27;)
+        rows=[]
+        for (table,) in tables:
+            quoted=&#x27;&quot;&#x27;+table.replace(&#x27;&quot;&#x27;,&#x27;&quot;&quot;&#x27;)+&#x27;&quot;&#x27;
+            cols=connection.execute(f&#x27;PRAGMA table_info({quoted})&#x27;).fetchall()
+            if len(cols)&gt;2000:raise ValidationError(&#x27;Column budget exceeded&#x27;)
+            count=connection.execute(f&#x27;SELECT count(*) FROM {quoted}&#x27;).fetchone()[0]
+            rows.append({&#x27;table&#x27;:table,&#x27;row_count&#x27;:count,&#x27;columns&#x27;:[{&#x27;name&#x27;:c[1],&#x27;type&#x27;:c[2],&#x27;not_null&#x27;:bool(c[3]),&#x27;primary_key_position&#x27;:c[5]} for c in cols]})
+    except sqlite3.DatabaseError as exc:raise ValidationError(&#x27;Cannot safely inspect this SQLite database: &#x27;+str(exc)) from exc
+    finally:connection.close()
+    return Result(&#x27;database.profile&#x27;,{&#x27;rows&#x27;:rows},&#x27;sqlite.read-only&#x27;,[&#x27;Schema and row counts only; no row values disclosed, SQL repairs, writes or remote DB access. This is not a vulnerability audit.&#x27;])
+
+
+def tests_generate(*,code,config,model_path=None,max_new_tokens=160):
+    from .language import generate
+    if not isinstance(code,str) or len(code.encode())&gt;config.max_input_bytes:raise ValidationError(&#x27;Bounded Python source required&#x27;)
+    try:ast.parse(code)
+    except SyntaxError as exc:raise ValidationError(&#x27;Input code is not syntactically valid Python&#x27;) from exc
+    result=generate(prompt=&#x27;Write Python unittest test cases for the following function. Do not execute it. Return code only.\n&#x27;+code,config=config,model_path=model_path,max_new_tokens=max_new_tokens)
+    result.task=&#x27;code.tests.generate&#x27;
+    content=result.data[&#x27;text&#x27;]
+    if &#x27;```&#x27; in content:
+        import re
+        match=re.search(r&#x27;```(?:python)?\s*\n(.*?)```&#x27;,content,re.S)
+        if match:content=match.group(1)
+    try:ast.parse(content);syntax=True
+    except SyntaxError:syntax=False
+    result.data[&#x27;syntax_valid&#x27;]=syntax
+    result.warnings.append(&#x27;LLM-generated test suggestions, not validated test coverage or guaranteed assertions. Never execute untrusted suggestions automatically.&#x27;)
+    return result
+</code></pre>

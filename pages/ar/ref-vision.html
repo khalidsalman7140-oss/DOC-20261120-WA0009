@@ -1,0 +1,128 @@
+<h1>vision.py</h1><pre><code># Copyright (c) 2026 Khalid Salman. SPDX-License-Identifier: Apache-2.0
+&quot;&quot;&quot;Reviewed official TorchVision weights, OCR and temporary object track IDs.&quot;&quot;&quot;
+from pathlib import Path
+import csv
+import io
+import math
+import re
+import shutil
+import subprocess
+from .core import Result, ValidationError, MissingDependency, input_file, require, fingerprint
+from .models import prepare
+
+class VisionEngine:
+    def __init__(self,kind,config):
+        self.config=config; self.kind=kind
+        torch=require(&#x27;torch&#x27;,&#x27;torchvision&#x27;);tv=require(&#x27;torchvision&#x27;,&#x27;torchvision&#x27;)
+        torch.set_num_threads(2);self.torch=torch
+        paths={&#x27;detect&#x27;:&#x27;ssdlite320&#x27;,&#x27;classify&#x27;:&#x27;mobilenet-v3&#x27;,&#x27;segment&#x27;:&#x27;lraspp&#x27;}
+        root=prepare(paths[kind],config=config)
+        if kind==&#x27;detect&#x27;:
+            self.weights=tv.models.detection.SSDLite320_MobileNet_V3_Large_Weights.DEFAULT
+            self.model=tv.models.detection.ssdlite320_mobilenet_v3_large(weights=None,weights_backbone=None)
+        elif kind==&#x27;segment&#x27;:
+            self.weights=tv.models.segmentation.LRASPP_MobileNet_V3_Large_Weights.DEFAULT
+            self.model=tv.models.segmentation.lraspp_mobilenet_v3_large(weights=None,weights_backbone=None)
+        else:
+            self.weights=tv.models.MobileNet_V3_Small_Weights.DEFAULT
+            self.model=tv.models.mobilenet_v3_small(weights=None)
+        self.model.load_state_dict(torch.load(root/&#x27;weights.pth&#x27;,map_location=&#x27;cpu&#x27;,weights_only=True))
+        self.model.eval();self.transforms=self.weights.transforms();self.categories=self.weights.meta[&#x27;categories&#x27;]
+
+    def image(self,image):
+        PIL=require(&#x27;PIL.Image&#x27;,&#x27;torchvision&#x27;);p=input_file(image,self.config)
+        with PIL.open(p) as source:
+            if source.width*source.height&gt;20_000_000:raise ValidationError(&#x27;Image exceeds 20 megapixels&#x27;)
+            return source.convert(&#x27;RGB&#x27;)
+
+    def detect(self,im,threshold=.4):
+        with self.torch.inference_mode():pred=self.model([self.transforms(im)])[0]
+        return [{&#x27;label&#x27;:self.categories[int(l)],&#x27;label_id&#x27;:int(l),&#x27;score&#x27;:float(s),&#x27;box_xyxy&#x27;:[round(float(x),2) for x in b]} for l,s,b in zip(pred[&#x27;labels&#x27;],pred[&#x27;scores&#x27;],pred[&#x27;boxes&#x27;]) if float(s)&gt;=threshold]
+
+
+def detect(*,image,config,threshold=.4):
+    if not 0&lt;threshold&lt;=1:raise ValidationError(&#x27;threshold must be in (0,1]&#x27;)
+    engine=VisionEngine(&#x27;detect&#x27;,config)
+    rows=engine.detect(engine.image(image),threshold)
+    return Result(&#x27;vision.detect&#x27;,{&#x27;rows&#x27;:rows},&#x27;torchvision.ssdlite320-coco&#x27;,[&#x27;Object detections are uncertain, not identity recognition. COCO category coverage is limited.&#x27;],{&#x27;input_sha256&#x27;:fingerprint(image),&#x27;actual_weight_inference&#x27;:True,&#x27;weights&#x27;:&#x27;SSDLite320_MobileNet_V3_Large_Weights.COCO_V1&#x27;})
+
+
+def classify(*,image,config,top_k=5):
+    if type(top_k)is not int or not 1&lt;=top_k&lt;=1000:raise ValidationError(&#x27;top_k must be 1..1000&#x27;)
+    engine=VisionEngine(&#x27;classify&#x27;,config);im=engine.image(image)
+    with engine.torch.inference_mode():probs=engine.model(engine.transforms(im).unsqueeze(0)).softmax(dim=1)[0]
+    scores,labels=probs.topk(top_k)
+    rows=[{&#x27;label&#x27;:engine.categories[int(i)],&#x27;score&#x27;:float(s)} for i,s in zip(labels,scores)]
+    return Result(&#x27;vision.classify&#x27;,{&#x27;rows&#x27;:rows},&#x27;torchvision.mobilenet-v3-small&#x27;,[&#x27;ImageNet labels are not a universal image understanding vocabulary.&#x27;],{&#x27;actual_weight_inference&#x27;:True,&#x27;input_sha256&#x27;:fingerprint(image)})
+
+
+def segment(*,image,config,output):
+    engine=VisionEngine(&#x27;segment&#x27;,config);im=engine.image(image)
+    torch=engine.torch
+    with torch.inference_mode():
+        logits=engine.model(engine.transforms(im).unsqueeze(0))[&#x27;out&#x27;]
+        resized=torch.nn.functional.interpolate(logits,size=(im.height,im.width),mode=&#x27;bilinear&#x27;,align_corners=False)
+        mask=resized.argmax(1)[0].to(torch.uint8).cpu().numpy()
+    PIL=require(&#x27;PIL.Image&#x27;,&#x27;torchvision&#x27;);path=Path(output)
+    if path.suffix.lower()!=&#x27;.png&#x27;:raise ValidationError(&#x27;Segmentation output must be a new PNG file&#x27;)
+    path.parent.mkdir(parents=True,exist_ok=True)
+    with path.open(&#x27;xb&#x27;) as f:PIL.fromarray(mask).save(f,format=&#x27;PNG&#x27;)
+    import numpy as np
+    ids,counts=np.unique(mask,return_counts=True)
+    rows=[{&#x27;class_id&#x27;:int(i),&#x27;label&#x27;:engine.categories[int(i)],&#x27;pixels&#x27;:int(n)} for i,n in zip(ids,counts)]
+    return Result(&#x27;vision.segment&#x27;,{&#x27;mask_path&#x27;:str(path),&#x27;width&#x27;:im.width,&#x27;height&#x27;:im.height,&#x27;rows&#x27;:rows},&#x27;torchvision.lraspp-voc&#x27;,[&#x27;Semantic class mask (pixel values are class IDs), not individual-instance segmentation.&#x27;],{&#x27;actual_weight_inference&#x27;:True,&#x27;input_sha256&#x27;:fingerprint(image)})
+
+
+def ocr(*,image,config,language=&#x27;eng&#x27;,psm=6):
+    p=input_file(image,config)
+    exe=shutil.which(&#x27;tesseract&#x27;)
+    if not exe:raise MissingDependency(&#x27;Install the optional system Tesseract OCR executable and desired language packs yourself; no automatic OS installation&#x27;)
+    if not re.fullmatch(r&#x27;[A-Za-z0-9_]+(?:\+[A-Za-z0-9_]+)*&#x27;,language) or type(psm)is not int or not 0&lt;=psm&lt;=13:
+        raise ValidationError(&#x27;Invalid OCR language/PSM&#x27;)
+    proc=subprocess.run([exe,str(p.resolve()),&#x27;stdout&#x27;,&#x27;-l&#x27;,language,&#x27;--psm&#x27;,str(psm),&#x27;tsv&#x27;],capture_output=True,text=True,timeout=config.timeout,shell=False)
+    if proc.returncode:raise ValidationError(&#x27;Tesseract failed: &#x27;+proc.stderr[-1500:])
+    rows=[];lines={}
+    for r in csv.DictReader(io.StringIO(proc.stdout),delimiter=&#x27;\t&#x27;):
+        if not r.get(&#x27;text&#x27;,&#x27;&#x27;).strip():continue
+        row={&#x27;text&#x27;:r[&#x27;text&#x27;],&#x27;confidence&#x27;:float(r[&#x27;conf&#x27;]),&#x27;x&#x27;:int(r[&#x27;left&#x27;]),&#x27;y&#x27;:int(r[&#x27;top&#x27;]),&#x27;width&#x27;:int(r[&#x27;width&#x27;]),&#x27;height&#x27;:int(r[&#x27;height&#x27;])}
+        rows.append(row);key=(r[&#x27;page_num&#x27;],r[&#x27;block_num&#x27;],r[&#x27;par_num&#x27;],r[&#x27;line_num&#x27;]);lines.setdefault(key,[]).append(r[&#x27;text&#x27;])
+    return Result(&#x27;vision.ocr&#x27;,{&#x27;text&#x27;:&#x27;\n&#x27;.join(&#x27; &#x27;.join(words) for words in lines.values()),&#x27;rows&#x27;:rows,&#x27;language&#x27;:language},&#x27;tesseract.system&#x27;,[&#x27;Recognition depends on scan quality and installed language packs; Arabic quality not guaranteed.&#x27;],{&#x27;actual_model_inference&#x27;:True,&#x27;input_sha256&#x27;:fingerprint(p)})
+
+
+class CentroidTracker:
+    &quot;&quot;&quot;Temporary IDs only; greedy same-label association, no biometric recognition.&quot;&quot;&quot;
+    def __init__(self,max_distance=100,max_missed=5):self.tracks={};self.next_id=1;self.max_distance=max_distance;self.max_missed=max_missed
+    def update(self,detections):
+        unmatched=set(self.tracks);rows=[]
+        for d in sorted(detections,key=lambda r:-r.get(&#x27;score&#x27;,1)):
+            x1,y1,x2,y2=d[&#x27;box_xyxy&#x27;];center=((x1+x2)/2,(y1+y2)/2)
+            candidates=[(math.dist(center,self.tracks[i][&#x27;center&#x27;]),i) for i in unmatched if self.tracks[i][&#x27;label&#x27;]==d[&#x27;label&#x27;]]
+            distance,idx=min(candidates,default=(float(&#x27;inf&#x27;),None))
+            if distance&gt;self.max_distance:idx=self.next_id;self.next_id+=1
+            else:unmatched.remove(idx)
+            self.tracks[idx]={&#x27;center&#x27;:center,&#x27;label&#x27;:d[&#x27;label&#x27;],&#x27;missed&#x27;:0}
+            rows.append({**d,&#x27;track_id&#x27;:idx})
+        for i in unmatched:
+            self.tracks[i][&#x27;missed&#x27;]+=1
+            if self.tracks[i][&#x27;missed&#x27;]&gt;self.max_missed:del self.tracks[i]
+        return rows
+
+
+def track(*,video,config,max_frames=30,threshold=.4):
+    if type(max_frames)is not int or not 1&lt;=max_frames&lt;=config.max_video_frames or not 0&lt;threshold&lt;=1:raise ValidationError(&#x27;Invalid frame budget/threshold&#x27;)
+    cv2=require(&#x27;cv2&#x27;,&#x27;vision&#x27;);PIL=require(&#x27;PIL.Image&#x27;,&#x27;torchvision&#x27;);p=input_file(video,config)
+    engine=VisionEngine(&#x27;detect&#x27;,config);tracker=CentroidTracker();cap=cv2.VideoCapture(str(p));rows=[]
+    if not cap.isOpened():raise ValidationError(&#x27;Cannot open video&#x27;)
+    fps=cap.get(cv2.CAP_PROP_FPS)
+    try:
+        for i in range(max_frames):
+            ok,frame=cap.read()
+            if not ok:break
+            if frame.shape[0]*frame.shape[1]&gt;20_000_000:raise ValidationError(&#x27;Frame too large&#x27;)
+            im=PIL.fromarray(cv2.cvtColor(frame,cv2.COLOR_BGR2RGB))
+            rows.append({&#x27;frame&#x27;:i,&#x27;time_seconds&#x27;:i/fps if fps&gt;0 else None,&#x27;objects&#x27;:tracker.update(engine.detect(im,threshold))})
+        more=cap.read()[0] if len(rows)==max_frames else False
+    finally:cap.release()
+    if not rows:raise ValidationError(&#x27;No video frames decoded&#x27;)
+    return Result(&#x27;video.track&#x27;,{&#x27;rows&#x27;:rows,&#x27;truncated&#x27;:bool(more),&#x27;processed_frames&#x27;:len(rows)},&#x27;torchvision.ssdlite+centroid-tracker&#x27;,[&#x27;Temporary same-class centroid tracks; can swap IDs under occlusion/crossing. Not action recognition or identity.&#x27;],{&#x27;actual_weight_inference&#x27;:True,&#x27;input_sha256&#x27;:fingerprint(p)})
+</code></pre>

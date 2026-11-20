@@ -1,0 +1,120 @@
+<h1>learning.py</h1><pre><code># Copyright (c) 2026 Khalid Salman. SPDX-License-Identifier: Apache-2.0
+&quot;&quot;&quot;Actual CPU neural-network training, forecasting, recommendations and anomalies.&quot;&quot;&quot;
+from pathlib import Path
+import json
+from .core import Result, ValidationError, require
+from .local import read_csv, finite_number
+
+
+def _network(torch,n_inputs,n_outputs,hidden):
+    layers=[];current=n_inputs
+    for size in hidden:layers.extend([torch.nn.Linear(current,size),torch.nn.ReLU()]);current=size
+    layers.append(torch.nn.Linear(current,n_outputs))
+    return torch.nn.Sequential(*layers)
+
+class NeuralModel:
+    def __init__(self,network,features,labels,problem,mean,scale,hidden,report):
+        self.network=network;self.features=features;self.labels=labels;self.problem=problem;self.mean=mean;self.scale=scale;self.hidden=hidden;self.report=report
+    def predict(self,rows):
+        torch=require(&#x27;torch&#x27;,&#x27;deep&#x27;);np=require(&#x27;numpy&#x27;,&#x27;ml&#x27;)
+        if not rows or any(set(r)!=set(self.features) for r in rows):raise ValidationError(&#x27;Prediction features must match training exactly&#x27;)
+        X=np.array([[float(r[c]) for c in self.features] for r in rows],dtype=&#x27;float32&#x27;)
+        if not np.isfinite(X).all():raise ValidationError(&#x27;Prediction inputs must be finite&#x27;)
+        with torch.inference_mode():out=self.network(torch.tensor((X-self.mean)/self.scale))
+        values=[self.labels[i] for i in out.argmax(1).tolist()] if self.problem==&#x27;classification&#x27; else out[:,0].tolist()
+        return Result(&#x27;deep.predict&#x27;,{&#x27;rows&#x27;:[{&#x27;prediction&#x27;:v} for v in values]},&#x27;pytorch.cpu-mlp&#x27;)
+    def save(self,directory):
+        st=require(&#x27;safetensors.torch&#x27;,&#x27;deep&#x27;);path=Path(directory);path.mkdir(parents=True,exist_ok=False)
+        st.save_file(self.network.state_dict(),str(path/&#x27;weights.safetensors&#x27;))
+        metadata={&#x27;features&#x27;:self.features,&#x27;labels&#x27;:self.labels,&#x27;problem&#x27;:self.problem,&#x27;mean&#x27;:self.mean.tolist(),&#x27;scale&#x27;:self.scale.tolist(),&#x27;hidden&#x27;:self.hidden}
+        (path/&#x27;model.json&#x27;).write_text(json.dumps(metadata,ensure_ascii=False),encoding=&#x27;utf-8&#x27;)
+        return path
+    @classmethod
+    def load(cls,directory,*,config):
+        from .core import input_file
+        torch=require(&#x27;torch&#x27;,&#x27;deep&#x27;);np=require(&#x27;numpy&#x27;,&#x27;ml&#x27;);st=require(&#x27;safetensors.torch&#x27;,&#x27;deep&#x27;);path=Path(directory)
+        meta=json.loads(input_file(path/&#x27;model.json&#x27;,config).read_text());input_file(path/&#x27;weights.safetensors&#x27;,config)
+        if meta[&#x27;problem&#x27;] not in (&#x27;classification&#x27;,&#x27;regression&#x27;) or not 1&lt;=len(meta[&#x27;features&#x27;])&lt;=1000 or not 1&lt;=len(meta[&#x27;hidden&#x27;])&lt;=5 or any(type(n)is not int or not 1&lt;=n&lt;=1024 for n in meta[&#x27;hidden&#x27;]):raise ValidationError(&#x27;Invalid neural model metadata&#x27;)
+        mean=np.array(meta[&#x27;mean&#x27;],dtype=&#x27;float32&#x27;);scale=np.array(meta[&#x27;scale&#x27;],dtype=&#x27;float32&#x27;)
+        if mean.shape!=(len(meta[&#x27;features&#x27;]),) or scale.shape!=mean.shape or not np.isfinite(mean).all() or not np.isfinite(scale).all() or (scale&lt;=0).any():raise ValidationError(&#x27;Invalid saved feature scaler&#x27;)
+        net=_network(torch,len(meta[&#x27;features&#x27;]),len(meta[&#x27;labels&#x27;]) if meta[&#x27;problem&#x27;]==&#x27;classification&#x27; else 1,meta[&#x27;hidden&#x27;]);net.load_state_dict(st.load_file(str(path/&#x27;weights.safetensors&#x27;)));net.eval()
+        return cls(net,meta[&#x27;features&#x27;],meta[&#x27;labels&#x27;],meta[&#x27;problem&#x27;],mean,scale,meta[&#x27;hidden&#x27;],None)
+
+
+def train_neural(*,data,target,problem,config,epochs=80,hidden=(32,16),seed=42):
+    if problem not in (&#x27;classification&#x27;,&#x27;regression&#x27;) or type(epochs)is not int or not 1&lt;=epochs&lt;=500 or not isinstance(hidden,(list,tuple)) or not 1&lt;=len(hidden)&lt;=5 or any(type(h)is not int or not 1&lt;=h&lt;=1024 for h in hidden):raise ValidationError(&#x27;Explicit problem; epochs 1..500; 1..5 hidden layers of 1..1024 required&#x27;)
+    torch=require(&#x27;torch&#x27;,&#x27;deep&#x27;);np=require(&#x27;numpy&#x27;,&#x27;ml&#x27;);require(&#x27;sklearn&#x27;,&#x27;ml&#x27;)
+    from sklearn.model_selection import train_test_split
+    from sklearn.preprocessing import StandardScaler
+    from sklearn.metrics import accuracy_score,mean_absolute_error
+    torch.set_num_threads(2);torch.manual_seed(seed)
+    _,rows=read_csv(data,config)
+    if target not in rows[0] or len(rows)&lt;16:raise ValidationError(&#x27;Target and &gt;=16 rows required&#x27;)
+    features=[k for k in rows[0] if k!=target]
+    if not features or len(features)&gt;1000:raise ValidationError(&#x27;Need 1..1000 features&#x27;)
+    X=np.array([[finite_number(r[c]) for c in features] for r in rows],dtype=&#x27;float32&#x27;)
+    if not np.isfinite(X).all():raise ValidationError(&#x27;Neural tabular features must be finite numeric values, no missing values&#x27;)
+    if any(not r[target].strip() for r in rows):raise ValidationError(&#x27;Missing target labels are not allowed&#x27;)
+    labels=sorted(set(r[target] for r in rows)) if problem==&#x27;classification&#x27; else []
+    if problem==&#x27;classification&#x27; and (len(labels)&lt;2 or len(labels)&gt;100):raise ValidationError(&#x27;Need 2..100 classes&#x27;)
+    y=np.array([labels.index(r[target]) if labels else finite_number(r[target]) for r in rows],dtype=&#x27;int64&#x27; if labels else &#x27;float32&#x27;)
+    if not np.isfinite(y).all():raise ValidationError(&#x27;Targets must be finite&#x27;)
+    try:xt,xv,yt,yv=train_test_split(X,y,test_size=.25,random_state=seed,stratify=y if labels else None)
+    except ValueError as exc:raise ValidationError(str(exc)) from exc
+    scaler=StandardScaler().fit(xt);xt=torch.tensor(scaler.transform(xt),dtype=torch.float32);xv=torch.tensor(scaler.transform(xv),dtype=torch.float32)
+    target_tensor=torch.tensor(yt,dtype=torch.long if labels else torch.float32)
+    net=_network(torch,len(features),len(labels) if labels else 1,list(hidden));optimizer=torch.optim.Adam(net.parameters(),lr=.01)
+    loss_fn=torch.nn.CrossEntropyLoss() if labels else torch.nn.MSELoss();losses=[]
+    net.train()
+    for _ in range(epochs):
+        optimizer.zero_grad();out=net(xt);loss=loss_fn(out,target_tensor) if labels else loss_fn(out[:,0],target_tensor)
+        loss.backward();optimizer.step();losses.append(float(loss.detach()))
+    net.eval()
+    with torch.inference_mode():pred=net(xv);values=pred.argmax(1).numpy() if labels else pred[:,0].numpy()
+    metrics={&#x27;accuracy&#x27;:float(accuracy_score(yv,values))} if labels else {&#x27;mae&#x27;:float(mean_absolute_error(yv,values))}
+    report=Result(&#x27;deep.train&#x27;,{&#x27;problem&#x27;:problem,&#x27;features&#x27;:features,&#x27;hidden_layers&#x27;:list(hidden),&#x27;epochs&#x27;:epochs,&#x27;initial_loss&#x27;:losses[0],&#x27;final_loss&#x27;:losses[-1],&#x27;metrics&#x27;:metrics,&#x27;train_rows&#x27;:len(yt),&#x27;test_rows&#x27;:len(yv)},&#x27;pytorch.cpu-mlp&#x27;,[&#x27;Small tabular MLP, not universal deep-learning/finetuning. Random split, not time/group aware.&#x27;])
+    return NeuralModel(net,features,labels,problem,scaler.mean_.astype(&#x27;float32&#x27;),scaler.scale_.astype(&#x27;float32&#x27;),list(hidden),report)
+
+
+def neural_report(*,data,target,problem,config,epochs=80,hidden=(32,16),seed=42):
+    return train_neural(data=data,target=target,problem=problem,config=config,epochs=epochs,hidden=hidden,seed=seed).report
+
+
+def forecast(*,data,column,config,horizon=5):
+    np=require(&#x27;numpy&#x27;,&#x27;ml&#x27;);_,rows=read_csv(data,config)
+    if column not in rows[0] or type(horizon)is not int or not 1&lt;=horizon&lt;=1000 or len(rows)&lt;10:raise ValidationError(&#x27;Existing column, &gt;=10 rows and horizon 1..1000 required&#x27;)
+    values=np.array([finite_number(r[column]) for r in rows],dtype=float)
+    if not np.isfinite(values).all():raise ValidationError(&#x27;Forecast series must be finite&#x27;)
+    split=max(5,int(len(values)*.8));trend=np.polyfit(np.arange(split),values[:split],1);held=np.polyval(trend,np.arange(split,len(values)));mae=float(np.abs(held-values[split:]).mean())
+    fitted=np.polyfit(np.arange(len(values)),values,1);pred=np.polyval(fitted,np.arange(len(values),len(values)+horizon))
+    return Result(&#x27;data.forecast&#x27;,{&#x27;holdout_mae&#x27;:mae,&#x27;rows&#x27;:[{&#x27;step&#x27;:i+1,&#x27;prediction&#x27;:float(v)} for i,v in enumerate(pred)]},&#x27;numpy.linear-trend&#x27;,[&#x27;Linear trend baseline, not seasonal forecasting. Input CSV row order is treated as time. Chronological 80/20 holdout.&#x27;])
+
+
+def recommend(*,data,user,user_column,item_column,rating_column,config,k=5):
+    np=require(&#x27;numpy&#x27;,&#x27;ml&#x27;);_,rows=read_csv(data,config)
+    if type(k)is not int or not 1&lt;=k&lt;=100 or any(c not in rows[0] for c in (user_column,item_column,rating_column)):raise ValidationError(&#x27;Valid columns and k=1..100 required&#x27;)
+    users=sorted(set(r[user_column] for r in rows));items=sorted(set(r[item_column] for r in rows))
+    if str(user) not in users or len(users)*len(items)&gt;2_000_000:raise ValidationError(&#x27;Known user required and dense interaction matrix &lt;=2M cells&#x27;)
+    matrix=np.zeros((len(users),len(items)),dtype=float);seen=set();sums={};counts={}
+    for r in rows:
+        value=finite_number(r[rating_column])
+        if value is None or value&lt;0:raise ValidationError(&#x27;Ratings must be finite and nonnegative&#x27;)
+        idx=(users.index(r[user_column]),items.index(r[item_column]));sums[idx]=sums.get(idx,0)+value;counts[idx]=counts.get(idx,0)+1
+        if r[user_column]==str(user):seen.add(items.index(r[item_column]))
+    for idx,value in sums.items():matrix[idx]=value/counts[idx]
+    norm=np.linalg.norm(matrix,axis=1);idx=users.index(str(user));similarity=(matrix@matrix[idx])/(norm*max(norm[idx],1e-12)+1e-12);similarity[idx]=0
+    score=(similarity@matrix)/(np.abs(similarity).sum()+1e-12)
+    ranked=sorted([i for i in range(len(items)) if i not in seen],key=lambda i:-score[i])[:k]
+    return Result(&#x27;data.recommend&#x27;,{&#x27;rows&#x27;:[{&#x27;item&#x27;:items[i],&#x27;score&#x27;:float(score[i])} for i in ranked]},&#x27;numpy.user-cosine-collaborative-filtering&#x27;,[&#x27;Small-data collaborative baseline, no cold-start or fairness guarantees.&#x27;])
+
+
+def anomalies(*,data,columns,config,contamination=.1):
+    require(&#x27;sklearn&#x27;,&#x27;ml&#x27;);np=require(&#x27;numpy&#x27;,&#x27;ml&#x27;)
+    from sklearn.ensemble import IsolationForest
+    _,rows=read_csv(data,config)
+    if not columns or any(c not in rows[0] for c in columns) or not 0&lt;contamination&lt;=.5:raise ValidationError(&#x27;Valid columns and contamination in (0,.5] required&#x27;)
+    X=np.array([[finite_number(r[c]) for c in columns] for r in rows],dtype=float)
+    if not np.isfinite(X).all():raise ValidationError(&#x27;Finite numeric features required&#x27;)
+    model=IsolationForest(contamination=contamination,random_state=42).fit(X);flags=model.predict(X);scores=model.decision_function(X)
+    return Result(&#x27;security.anomalies&#x27;,{&#x27;rows&#x27;:[{&#x27;row&#x27;:i,&#x27;anomaly&#x27;:bool(flag==-1),&#x27;decision_score&#x27;:float(score)} for i,(flag,score) in enumerate(zip(flags,scores))]},&#x27;sklearn.IsolationForest&#x27;,[&#x27;Unsupervised anomalies are not proof of a cyberattack.&#x27;])
+</code></pre>

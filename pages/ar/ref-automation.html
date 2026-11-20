@@ -1,0 +1,70 @@
+<h1>automation.py</h1><pre><code># Copyright (c) 2026 Khalid Salman. SPDX-License-Identifier: Apache-2.0
+&quot;&quot;&quot;Persisted local jobs and restricted LLM-guided specialist execution.&quot;&quot;&quot;
+import json
+import math
+import sqlite3
+import time
+from .core import Config, Result, ValidationError, ConsentRequired
+
+class Scheduler:
+    &quot;&quot;&quot;Caller-driven tick scheduler; no hidden service, thread or remote workflow.&quot;&quot;&quot;
+    SAFE_TASKS=frozenset({&#x27;text.analyze&#x27;,&#x27;data.profile&#x27;,&#x27;code.analyze&#x27;,&#x27;security.logs&#x27;,&#x27;iot.analyze&#x27;,&#x27;document.read&#x27;})
+    def __init__(self,path,*,client=None):
+        from .client import Client
+        self.client=client or Client();self.db=sqlite3.connect(path,timeout=20)
+        self.db.execute(&#x27;CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, task TEXT, inputs TEXT, due REAL, status TEXT, result TEXT)&#x27;);self.db.commit()
+    def add(self,id,task,inputs,*,run_at):
+        if task not in self.SAFE_TASKS:raise ConsentRequired(&#x27;Scheduler only supports explicitly allowlisted, non-actuating local tools&#x27;)
+        if not isinstance(id,str) or not id or not isinstance(inputs,dict) or not isinstance(run_at,(int,float)) or not math.isfinite(run_at):raise ValidationError(&#x27;Valid id, inputs dictionary and finite UNIX run_at required&#x27;)
+        self.client.registry.get(task);raw=json.dumps(inputs,ensure_ascii=False,allow_nan=False)
+        if len(raw)&gt;self.client.config.max_input_bytes:raise ValidationError(&#x27;Job input too large&#x27;)
+        self.db.execute(&#x27;INSERT INTO jobs VALUES (?,?,?,?,?,?)&#x27;,(id,task,raw,float(run_at),&#x27;pending&#x27;,None));self.db.commit()
+    def tick(self,*,now=None):
+        now=time.time() if now is None else float(now);completed=[]
+        if not math.isfinite(now):raise ValidationError(&#x27;Finite now required&#x27;)
+        while True:
+            self.db.execute(&#x27;BEGIN IMMEDIATE&#x27;)
+            job=self.db.execute(&quot;SELECT id,task,inputs FROM jobs WHERE status=&#x27;pending&#x27; AND due&lt;=? ORDER BY due,id LIMIT 1&quot;,(now,)).fetchone()
+            if not job:self.db.commit();break
+            self.db.execute(&quot;UPDATE jobs SET status=&#x27;running&#x27; WHERE id=?&quot;,(job[0],));self.db.commit()
+            try:result=self.client.run(job[1],**json.loads(job[2])).to_dict();status=&#x27;completed&#x27;
+            except Exception as exc:result={&#x27;error&#x27;:type(exc).__name__,&#x27;message&#x27;:str(exc)};status=&#x27;failed&#x27;
+            self.db.execute(&#x27;UPDATE jobs SET status=?,result=? WHERE id=?&#x27;,(status,json.dumps(result,ensure_ascii=False),job[0]));self.db.commit();completed.append({&#x27;id&#x27;:job[0],&#x27;status&#x27;:status,&#x27;result&#x27;:result})
+        return Result(&#x27;automation.tick&#x27;,{&#x27;rows&#x27;:completed},&#x27;sqlite.caller-driven-scheduler&#x27;,[&#x27;At-most-once job claiming; a crash can leave running jobs unresolved. No daemon, recurrence or background execution is implied.&#x27;])
+    def jobs(self):return [{&#x27;id&#x27;:r[0],&#x27;task&#x27;:r[1],&#x27;due&#x27;:r[2],&#x27;status&#x27;:r[3]} for r in self.db.execute(&#x27;SELECT id,task,due,status FROM jobs ORDER BY due&#x27;)]
+    def cancel(self,id):self.db.execute(&quot;UPDATE jobs SET status=&#x27;cancelled&#x27; WHERE id=? AND status=&#x27;pending&#x27;&quot;,(id,));self.db.commit()
+    def close(self):self.db.close()
+
+
+class LLMAgent:
+    &quot;&quot;&quot;One real local model with planner/specialist/reviewer roles, not separate minds.
+
+    The LLM ranks a bounded candidate set; model output can never create code,
+    file paths or new tool names. Inputs are caller-supplied and immutable by LLM.
+    &quot;&quot;&quot;
+    SAFE_TASKS=frozenset({&#x27;text.analyze&#x27;,&#x27;data.profile&#x27;,&#x27;code.analyze&#x27;,&#x27;document.read&#x27;,&#x27;security.logs&#x27;,&#x27;iot.analyze&#x27;})
+    def __init__(self,*,client=None,model_path=None):
+        from .client import Client
+        self.client=client or Client();self.model_path=model_path
+    def run(self,goal,*,inputs_by_task,max_steps=1):
+        if type(max_steps)is not int or not 1&lt;=max_steps&lt;=min(4,self.client.config.max_agent_steps):raise ValidationError(&#x27;max_steps must be 1..4 and within Config step budget&#x27;)
+        if not isinstance(inputs_by_task,dict) or not inputs_by_task or len(inputs_by_task)&gt;10 or not set(inputs_by_task)&lt;=self.SAFE_TASKS:raise ConsentRequired(&#x27;Only 1..10 explicit safe local tools with caller-provided inputs are allowed&#x27;)
+        # Validate all required keys before loading a model or touching inputs.
+        for task,inputs in inputs_by_task.items():
+            cap=self.client.registry.get(task)
+            if not isinstance(inputs,dict) or any(k not in inputs for k in cap.required):raise ValidationError(f&#x27;Missing inputs for {task}&#x27;)
+        from .language import LocalLanguageModel
+        with LocalLanguageModel(config=self.client.config,model_path=self.model_path) as lm:
+            remaining=list(inputs_by_task);results={};trace=[]
+            for n in range(min(max_steps,len(remaining))):
+                labels=[self.client.registry.get(task).description for task in remaining]
+                # At least two candidate labels for explicit likelihood comparison.
+                ranked=lm.rank(&#x27;Choose the best next action for this user goal: &#x27;+goal,labels+[&#x27;Finish without using another tool&#x27;])
+                selected=ranked.data[&#x27;label&#x27;];trace.append({&#x27;role&#x27;:&#x27;llm-planner&#x27;,&#x27;ranking&#x27;:ranked.data,&#x27;step&#x27;:n})
+                if selected==&#x27;Finish without using another tool&#x27;:break
+                task=remaining[labels.index(selected)];remaining.remove(task)
+                result=self.client.run(task,**inputs_by_task[task]);results[task]=result.to_dict()
+                trace.append({&#x27;role&#x27;:&#x27;specialist&#x27;,&#x27;task&#x27;:task,&#x27;executed&#x27;:True})
+            review=lm.generate(&#x27;Review these tool results for missing information. Do not claim to have verified external facts. Goal: &#x27;+goal+&#x27;\nResults: &#x27;+json.dumps(results,ensure_ascii=False)[:6000],max_new_tokens=80)
+            return Result(&#x27;agents.llm&#x27;,{&#x27;results&#x27;:results,&#x27;trace&#x27;:trace,&#x27;review&#x27;:review.data[&#x27;text&#x27;],&#x27;completed_tools&#x27;:len(results)},&#x27;local-llm-constrained-planner+tools+reviewer&#x27;,[&#x27;Planner and reviewer share one small local model. Roles are not independent trained agents. No arbitrary tool generation/execution; review can be wrong.&#x27;],{&#x27;actual_weight_inference&#x27;:True})
+</code></pre>

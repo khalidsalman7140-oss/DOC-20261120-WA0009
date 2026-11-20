@@ -1,0 +1,89 @@
+<h1>arabic.py</h1><pre><code># Copyright (c) 2026 Khalid Salman. SPDX-License-Identifier: Apache-2.0
+&quot;&quot;&quot;Arabic-first NLP coursework without hidden corpus or model downloads.&quot;&quot;&quot;
+from __future__ import annotations
+from dataclasses import dataclass
+from collections import Counter
+import re
+import unicodedata
+from .core import Result, ValidationError, require
+from .local import read_csv
+
+HARAKAT=re.compile(&#x27;[\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed]&#x27;)
+STOP=set(&#x27;في من إلى عن على هذا هذه ذلك تلك هو هي هم نحن ان إن أن كان كانت يكون مع او أو ثم و ف ب ل ك ما لا لم لن قد كل بين عند بعد قبل&#x27;.split())
+
+def normalize(text,*,alef=True,diacritics=True):
+    if not isinstance(text,str):raise ValidationError(&#x27;text must be a string&#x27;)
+    value=unicodedata.normalize(&#x27;NFKC&#x27;,text).replace(&#x27;\u0640&#x27;,&#x27;&#x27;)
+    if diacritics:value=HARAKAT.sub(&#x27;&#x27;,value)
+    if alef:value=re.sub(&#x27;[إأآٱ]&#x27;,&#x27;ا&#x27;,value)
+    return re.sub(r&#x27;\s+&#x27;,&#x27; &#x27;,value).strip()
+
+def process(*,text,config,stem=True):
+    if not isinstance(text,str) or len(text.encode())&gt;config.max_input_bytes:raise ValidationError(&#x27;Text must be within Config byte budget&#x27;)
+    value=normalize(text);words=re.findall(r&#x27;[^\W_]+&#x27;,value,re.UNICODE)
+    filtered=[w for w in words if w not in STOP]
+    stems=[]
+    if stem:
+        cls=require(&#x27;nltk.stem.isri&#x27;,&#x27;nlp&#x27;).ISRIStemmer;engine=cls()
+        stems=[engine.stem(w) if re.search(&#x27;[\u0600-\u06ff]&#x27;,w) else w.casefold() for w in filtered]
+    return Result(&#x27;arabic.process&#x27;,{&#x27;normalized&#x27;:value,&#x27;tokens&#x27;:words,&#x27;filtered_tokens&#x27;:filtered,&#x27;stems&#x27;:stems,&#x27;word_count&#x27;:len(words),&#x27;keywords&#x27;:Counter(filtered).most_common(15),&#x27;sentences&#x27;:[s.strip() for s in re.split(r&#x27;[.!؟?\n]+&#x27;,text) if s.strip()]},&#x27;unicode+nltk.ISRI&#x27; if stem else &#x27;stdlib.arabic-normalization&#x27;,[&#x27;ISRI is heuristic stemming, not context-aware lemmatization, POS, NER or dialect understanding. Normalization can merge distinct spellings; preserve original source.&#x27;])
+
+@dataclass
+class TextModel:
+    pipeline: object
+    report: Result
+    def predict(self,texts):
+        if not isinstance(texts,list) or not texts or any(not isinstance(t,str) or not t.strip() for t in texts):raise ValidationError(&#x27;Provide a nonempty list of nonempty text strings&#x27;)
+        values=self.pipeline.predict(texts)
+        return Result(&#x27;nlp.predict&#x27;,{&#x27;rows&#x27;:[{&#x27;text&#x27;:text,&#x27;prediction&#x27;:str(label)} for text,label in zip(texts,values)]},&#x27;sklearn.tfidf-logistic&#x27;)
+
+def train_text(*,data,text_column,target,config,seed=42):
+    require(&#x27;sklearn&#x27;,&#x27;ml&#x27;)
+    from sklearn.model_selection import train_test_split
+    from sklearn.pipeline import Pipeline
+    from sklearn.feature_extraction.text import TfidfVectorizer
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.metrics import accuracy_score,f1_score,confusion_matrix
+    _,rows=read_csv(data,config)
+    if text_column==target or any(c not in rows[0] for c in (text_column,target)) or len(rows)&lt;16:raise ValidationError(&#x27;Distinct existing text/target columns and &gt;=16 rows required&#x27;)
+    if any(not r[text_column].strip() or not r[target].strip() for r in rows):raise ValidationError(&#x27;Empty texts/labels are not accepted&#x27;)
+    # Exact duplicate texts cannot cross the split or conflict in their labels.
+    unique={}
+    for row in rows:
+        key=normalize(row[text_column]).casefold()
+        if key in unique and unique[key][1]!=row[target]:raise ValidationError(&#x27;Conflicting labels for duplicate normalized text&#x27;)
+        unique[key]=(row[text_column],row[target])
+    X,y=zip(*unique.values());counts=Counter(y)
+    if len(X)&lt;16 or len(counts)&lt;2 or min(counts.values())&lt;2:raise ValidationError(&#x27;Need &gt;=16 unique texts, &gt;=2 classes and &gt;=2 texts per class&#x27;)
+    try:xt,xv,yt,yv=train_test_split(list(X),list(y),test_size=.25,random_state=seed,stratify=y)
+    except ValueError as exc:raise ValidationError(str(exc)) from exc
+    pipeline=Pipeline([(&#x27;tfidf&#x27;,TfidfVectorizer(analyzer=&#x27;char&#x27;,ngram_range=(2,5),max_features=20000,sublinear_tf=True)),(&#x27;classifier&#x27;,LogisticRegression(max_iter=400,random_state=seed))])
+    pipeline.fit(xt,yt);pred=pipeline.predict(xv);labels=sorted(counts)
+    report=Result(&#x27;nlp.train&#x27;,{&#x27;classes&#x27;:labels,&#x27;train_rows&#x27;:len(xt),&#x27;test_rows&#x27;:len(xv),&#x27;duplicates_removed&#x27;:len(rows)-len(unique),&#x27;accuracy&#x27;:float(accuracy_score(yv,pred)),&#x27;f1_macro&#x27;:float(f1_score(yv,pred,average=&#x27;macro&#x27;,zero_division=0)),&#x27;confusion_matrix&#x27;:confusion_matrix(yv,pred,labels=labels).tolist(),&#x27;rows&#x27;:[{&#x27;actual&#x27;:a,&#x27;prediction&#x27;:str(b)} for a,b in zip(yv,pred)]},&#x27;sklearn.char-tfidf+logistic&#x27;,[&#x27;Character n-gram baseline for labeled Arabic/multilingual text. No pretrained sentiment/medical model. Exact duplicates are removed, but author/topic/group leakage still needs domain-aware splitting.&#x27;])
+    return TextModel(pipeline,report)
+
+def train_report(*,data,text_column,target,config,seed=42):return train_text(data=data,text_column=text_column,target=target,config=config,seed=seed).report
+
+def topics(*,data,text_column,config,n_topics=3,top_words=8):
+    require(&#x27;sklearn&#x27;,&#x27;ml&#x27;)
+    from sklearn.feature_extraction.text import CountVectorizer
+    from sklearn.decomposition import LatentDirichletAllocation
+    _,rows=read_csv(data,config)
+    if text_column not in rows[0] or type(n_topics)is not int or not 2&lt;=n_topics&lt;=10 or not 3&lt;=top_words&lt;=30 or len(rows)&lt;n_topics*2:raise ValidationError(&#x27;Valid text column, n_topics 2..10 and sufficient rows required&#x27;)
+    vectorizer=CountVectorizer(token_pattern=r&#x27;(?u)\b\w\w+\b&#x27;,max_features=10000)
+    try:X=vectorizer.fit_transform([normalize(r[text_column]) for r in rows])
+    except ValueError as exc:raise ValidationError(&#x27;Corpus has no usable vocabulary&#x27;) from exc
+    model=LatentDirichletAllocation(n_components=n_topics,random_state=42,max_iter=10).fit(X);words=vectorizer.get_feature_names_out()
+    return Result(&#x27;nlp.topics&#x27;,{&#x27;rows&#x27;:[{&#x27;topic&#x27;:i,&#x27;words&#x27;:[str(words[j]) for j in weights.argsort()[-top_words:][::-1]]} for i,weights in enumerate(model.components_)]},&#x27;sklearn.LDA&#x27;,[&#x27;Unsupervised topics are exploratory, not known ground-truth categories. Arabic morphology/dialects require appropriate preprocessing and evaluation.&#x27;])
+
+def similarity(*,texts,query,config,k=5):
+    if not isinstance(texts,list) or not texts or len(texts)&gt;10000 or any(not isinstance(t,str) for t in texts) or not isinstance(query,str) or not query.strip() or not 1&lt;=k&lt;=100:raise ValidationError(&#x27;Bounded text list, nonempty query and k 1..100 required&#x27;)
+    if sum(len(t.encode()) for t in texts)+len(query.encode())&gt;config.max_input_bytes:raise ValidationError(&#x27;Corpus byte budget exceeded&#x27;)
+    require(&#x27;sklearn&#x27;,&#x27;ml&#x27;)
+    from sklearn.feature_extraction.text import TfidfVectorizer
+    from sklearn.metrics.pairwise import cosine_similarity
+    try:v=TfidfVectorizer(analyzer=&#x27;char_wb&#x27;,ngram_range=(2,4)).fit(texts);scores=cosine_similarity(v.transform([query]),v.transform(texts))[0]
+    except ValueError as exc:raise ValidationError(&#x27;No usable text features&#x27;) from exc
+    order=sorted(range(len(texts)),key=lambda i:-scores[i])[:k]
+    return Result(&#x27;nlp.similarity&#x27;,{&#x27;rows&#x27;:[{&#x27;index&#x27;:i,&#x27;text&#x27;:texts[i],&#x27;score&#x27;:float(scores[i])} for i in order]},&#x27;sklearn.lexical-char-tfidf&#x27;,[&#x27;Lexical similarity, NOT semantic embeddings. Use rag.search.semantic for trained semantic retrieval.&#x27;])
+</code></pre>
